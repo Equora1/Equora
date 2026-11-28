@@ -42,6 +42,8 @@ import {
 import { parseMetaTrader4ReportHtml } from "@/lib/utils/metatrader4-report-import";
 import { isNinjaTraderTradesFile } from "@/lib/utils/ninjatrader-trade-preview";
 import { NinjaTraderFilePreview } from "@/components/trades/ninjatrader-file-preview";
+import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-history-file-preview";
+import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
 import { TradingViewReplayFilePreview } from "@/components/trades/tradingview-replay-file-preview";
 import {
   buildTradingViewReplayPreview,
@@ -356,6 +358,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const fileRequest = useRef(0);
   const [replayFile, setReplayFile] = useState<{ report: NonNullable<ParsedImportFile["replay"]>; worksheet: ReplayWorksheet; name: string }>();
   const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
+  const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
   const [selectedPreset, setSelectedPreset] =
     useState<CsvImportPresetKey>(() =>
       isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic",
@@ -512,6 +515,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     const request = ++fileRequest.current;
     setReplayFile(undefined);
     setNinjaTraderFile(undefined);
+    setTradingViewHistory(undefined);
     setStatusMessage("");
     setLastImportReport(null);
     setRepairOverrides({});
@@ -539,6 +543,17 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
           ));
         } else {
           setNinjaTraderFile({ data: parsed, name: file.name });
+        }
+        return;
+      }
+      if (isTradingViewHistoryFile(parsed.headers)) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Für die TradingView-Vorschau bitte „Daten exportieren → Historie“ als CSV wählen.",
+            "For the TradingView preview, choose Export data → History as CSV.",
+          ));
+        } else {
+          setTradingViewHistory({ data: parsed, name: file.name });
         }
         return;
       }
@@ -725,6 +740,13 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     return <NinjaTraderFilePreview
       file={ninjaTraderFile.data}
       name={ninjaTraderFile.name}
+      onBack={() => void handleFileChange(null)}
+    />;
+  }
+  if (tradingViewHistory) {
+    return <TradingViewHistoryFilePreview
+      file={tradingViewHistory.data}
+      name={tradingViewHistory.name}
       onBack={() => void handleFileChange(null)}
     />;
   }
