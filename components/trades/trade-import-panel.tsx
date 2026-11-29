@@ -40,6 +40,12 @@ import {
   type CsvImportValueSource,
 } from "@/lib/utils/trade-import";
 import { parseMetaTrader4ReportHtml } from "@/lib/utils/metatrader4-report-import";
+import { decodeMetaTraderReport, parseMetaTrader5ReportHtml, type MetaTrader5ReportPreview } from "@/lib/utils/metatrader5-report-preview";
+import { MetaTrader5FilePreview } from "@/components/trades/metatrader5-file-preview";
+import { isNinjaTraderTradesFile } from "@/lib/utils/ninjatrader-trade-preview";
+import { NinjaTraderFilePreview } from "@/components/trades/ninjatrader-file-preview";
+import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-history-file-preview";
+import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
 import { TradingViewReplayFilePreview } from "@/components/trades/tradingview-replay-file-preview";
 import {
   buildTradingViewReplayPreview,
@@ -258,18 +264,21 @@ async function parseSpreadsheetFile(file: File, locale: JournalLocale): Promise<
 
 const htmlReportExtensions = new Set(["html", "htm"]);
 type ReplayWorksheet = readonly (readonly unknown[])[];
-type ParsedImportFile = ParsedCsvData & Readonly<{
+type ReplayReport = Extract<TradingViewReplayPreview, { ok: true }>;
+type ParsedTabularImportFile = ParsedCsvData & Readonly<{
   notice?: string;
-  replay?: Extract<TradingViewReplayPreview, { ok: true }>;
+  metaTrader5?: never;
+  replay?: ReplayReport;
   replayWorksheet?: ReplayWorksheet;
 }>;
+type ParsedImportFile = ParsedTabularImportFile | Readonly<{ metaTrader5: MetaTrader5ReportPreview }>;
 
 async function parseImportFile(file: File, locale: JournalLocale): Promise<ParsedImportFile> {
   const text = journalText(locale);
   const extension = getFileExtension(file.name);
   if (!allowedImportExtensions.has(extension)) {
     throw new Error(
-      text("Nur CSV, TSV, TXT, XLSX oder offizielle MT4-HTML-Berichte werden unterstützt.", "Choose a CSV, TSV, TXT or XLSX file, or an official MT4 HTML report."),
+      text("Wähle CSV, TSV, TXT, XLSX oder einen HTML-Kontohistorienbericht aus MetaTrader.", "Choose CSV, TSV, TXT, XLSX or a MetaTrader HTML account history report."),
     );
   }
   if (file.size > CSV_IMPORT_LIMITS.maxFileBytes) {
@@ -281,7 +290,10 @@ async function parseImportFile(file: File, locale: JournalLocale): Promise<Parse
   }
 
   if (htmlReportExtensions.has(extension)) {
-    const { summary, ...parsed } = parseMetaTrader4ReportHtml(await file.text());
+    const html = decodeMetaTraderReport(await file.arrayBuffer());
+    const metaTrader5 = parseMetaTrader5ReportHtml(html);
+    if (metaTrader5) return { metaTrader5 };
+    const { summary, ...parsed } = parseMetaTrader4ReportHtml(html);
     return {
       ...parsed,
       notice: text(`${summary.closedTradeCount} geschlossene MT4-Trades erkannt; ${summary.excludedRowCount} nicht als geschlossene Trades übernommene Berichtszeilen transparent ausgeschlossen. Netto-P&L vollständig abgeleitet: ${summary.derivedNetPnlCount}; manuell zu prüfen: ${summary.incompleteNetPnlCount}.`, `Closed MT4 trades found: ${summary.closedTradeCount}. Other rows skipped: ${summary.excludedRowCount}. Net P&L calculated: ${summary.derivedNetPnlCount}. P&L to review: ${summary.incompleteNetPnlCount}.`),
@@ -352,7 +364,10 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const requestedPreset = searchParams.get("preset");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileRequest = useRef(0);
-  const [replayFile, setReplayFile] = useState<{ report: NonNullable<ParsedImportFile["replay"]>; worksheet: ReplayWorksheet; name: string }>();
+  const [replayFile, setReplayFile] = useState<{ report: ReplayReport; worksheet: ReplayWorksheet; name: string }>();
+  const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
+  const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
+  const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
   const [selectedPreset, setSelectedPreset] =
     useState<CsvImportPresetKey>(() =>
       isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic",
@@ -505,9 +520,40 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     });
   }
 
+  function showMappedPreview(parsed: ParsedTabularImportFile, name: string, detectProfile = true) {
+    setHeaders(parsed.headers);
+    setRawRows(parsed.rows);
+    const detection = detectProfile ? detectBrokerImportProfile(parsed.headers, name) : null;
+    const nextPreset = selectedPreset === "generic" && detection?.confidence === "high"
+      ? detection.presetKey
+      : selectedPreset;
+    setProfileDetection(detection);
+    setStatementUtcOffset(detectUtcOffset(parsed.headers));
+    if (nextPreset !== selectedPreset) {
+      setSelectedPreset(nextPreset);
+      setSelectedImportAccountId("");
+      setImportAccountLabel(getPresetAccountLabel(nextPreset));
+    }
+    setMapping(inferCsvImportMapping(parsed.headers, nextPreset));
+    if (!parsed.headers.length || !parsed.rows.length) {
+      setStatusMessage(text("Datei gelesen, aber ohne brauchbare Kopfzeile oder Datenzeilen.", "The file has no usable header or data rows."));
+    } else if (parsed.notice) {
+      setStatusMessage(parsed.notice);
+    }
+  }
+
+  function showMappedPlatformPreview(file: { data: ParsedCsvData; name: string }) {
+    setNinjaTraderFile(undefined);
+    setTradingViewHistory(undefined);
+    showMappedPreview(file.data, file.name, false);
+  }
+
   async function handleFileChange(file: File | null) {
     const request = ++fileRequest.current;
     setReplayFile(undefined);
+    setNinjaTraderFile(undefined);
+    setTradingViewHistory(undefined);
+    setMetaTrader5File(undefined);
     setStatusMessage("");
     setLastImportReport(null);
     setRepairOverrides({});
@@ -523,33 +569,41 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     try {
       const parsed = await parseImportFile(file, locale);
       if (request !== fileRequest.current) return;
+      if (parsed.metaTrader5) {
+        setMetaTrader5File({ report: parsed.metaTrader5, name: file.name });
+        return;
+      }
       if (parsed.replay && parsed.replayWorksheet) {
         setReplayFile({ report: parsed.replay, worksheet: parsed.replayWorksheet, name: file.name });
         return;
       }
-      setHeaders(parsed.headers);
-      setRawRows(parsed.rows);
-      const detection = detectBrokerImportProfile(parsed.headers, file.name);
-      const nextPreset =
-        selectedPreset === "generic" && detection.confidence === "high"
-          ? detection.presetKey
-          : selectedPreset;
-      setProfileDetection(detection);
-      setStatementUtcOffset(detectUtcOffset(parsed.headers));
-      if (nextPreset !== selectedPreset) {
-        setSelectedPreset(nextPreset);
-        setSelectedImportAccountId("");
-        setImportAccountLabel(getPresetAccountLabel(nextPreset));
+      // Keep the provider guard when persistence is enabled. For previews, a
+      // chosen preset and ordinary workbooks retain their explicit mapping path.
+      const detectPlatform = brokerFileImportCapability.persistenceEnabled
+        || (selectedPreset === "generic" && parsed.delimiter !== "excel");
+      if (detectPlatform && isNinjaTraderTradesFile(parsed.headers)) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Für die NinjaTrader-Vorschau bitte „Trade Performance → Trades“ als CSV exportieren.",
+            "For the NinjaTrader preview, export Trade Performance → Trades as CSV.",
+          ));
+        } else {
+          setNinjaTraderFile({ data: parsed, name: file.name });
+        }
+        return;
       }
-      setMapping(inferCsvImportMapping(parsed.headers, nextPreset));
-
-      if (!parsed.headers.length || !parsed.rows.length) {
-        setStatusMessage(
-          text("Datei gelesen, aber ohne brauchbare Kopfzeile oder Datenzeilen.", "The file has no usable header or data rows."),
-        );
-      } else if (parsed.notice) {
-        setStatusMessage(parsed.notice);
+      if (detectPlatform && isTradingViewHistoryFile(parsed.headers)) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Für die TradingView-Vorschau bitte „Daten exportieren → Historie“ als CSV wählen.",
+            "For the TradingView preview, choose Export data → History as CSV.",
+          ));
+        } else {
+          setTradingViewHistory({ data: parsed, name: file.name });
+        }
+        return;
       }
+      showMappedPreview(parsed, file.name);
     } catch (error) {
       if (request !== fileRequest.current) return;
       setStatusMessage(
@@ -698,11 +752,36 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     });
   }
 
+  if (metaTrader5File) {
+    return <MetaTrader5FilePreview
+      report={metaTrader5File.report}
+      name={metaTrader5File.name}
+      onBack={() => void handleFileChange(null)}
+    />;
+  }
+
   if (replayFile) {
     return <TradingViewReplayFilePreview
       report={replayFile.report}
       onBack={() => void handleFileChange(null)}
       storage={replayStorageEnabled ? { fileName: replayFile.name, worksheet: replayFile.worksheet } : undefined}
+    />;
+  }
+
+  if (ninjaTraderFile) {
+    return <NinjaTraderFilePreview
+      file={ninjaTraderFile.data}
+      name={ninjaTraderFile.name}
+      onBack={() => void handleFileChange(null)}
+      onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(ninjaTraderFile)}
+    />;
+  }
+  if (tradingViewHistory) {
+    return <TradingViewHistoryFilePreview
+      file={tradingViewHistory.data}
+      name={tradingViewHistory.name}
+      onBack={() => void handleFileChange(null)}
+      onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(tradingViewHistory)}
     />;
   }
 
@@ -945,7 +1024,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
               {text("2. Datei", "2. File")}
             </p>
             <h3 className="mt-3 text-2xl font-semibold text-white">
-              {text("CSV, Excel oder MT4-Bericht wählen", "Choose a CSV, Excel or MT4 report")}
+              {text("CSV, Excel oder MetaTrader-Bericht wählen", "Choose a CSV, Excel or MetaTrader report")}
             </h3>
           </div>
           <div className="flex flex-wrap items-center gap-3 pt-6 text-sm text-white/70">
