@@ -265,12 +265,13 @@ async function parseSpreadsheetFile(file: File, locale: JournalLocale): Promise<
 const htmlReportExtensions = new Set(["html", "htm"]);
 type ReplayWorksheet = readonly (readonly unknown[])[];
 type ReplayReport = Extract<TradingViewReplayPreview, { ok: true }>;
-type ParsedImportFile = (ParsedCsvData & Readonly<{
+type ParsedTabularImportFile = ParsedCsvData & Readonly<{
   notice?: string;
   metaTrader5?: never;
   replay?: ReplayReport;
   replayWorksheet?: ReplayWorksheet;
-}>) | Readonly<{ metaTrader5: MetaTrader5ReportPreview }>;
+}>;
+type ParsedImportFile = ParsedTabularImportFile | Readonly<{ metaTrader5: MetaTrader5ReportPreview }>;
 
 async function parseImportFile(file: File, locale: JournalLocale): Promise<ParsedImportFile> {
   const text = journalText(locale);
@@ -519,6 +520,34 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     });
   }
 
+  function showMappedPreview(parsed: ParsedTabularImportFile, name: string, detectProfile = true) {
+    setHeaders(parsed.headers);
+    setRawRows(parsed.rows);
+    const detection = detectProfile ? detectBrokerImportProfile(parsed.headers, name) : null;
+    const nextPreset = selectedPreset === "generic" && detection?.confidence === "high"
+      ? detection.presetKey
+      : selectedPreset;
+    setProfileDetection(detection);
+    setStatementUtcOffset(detectUtcOffset(parsed.headers));
+    if (nextPreset !== selectedPreset) {
+      setSelectedPreset(nextPreset);
+      setSelectedImportAccountId("");
+      setImportAccountLabel(getPresetAccountLabel(nextPreset));
+    }
+    setMapping(inferCsvImportMapping(parsed.headers, nextPreset));
+    if (!parsed.headers.length || !parsed.rows.length) {
+      setStatusMessage(text("Datei gelesen, aber ohne brauchbare Kopfzeile oder Datenzeilen.", "The file has no usable header or data rows."));
+    } else if (parsed.notice) {
+      setStatusMessage(parsed.notice);
+    }
+  }
+
+  function showMappedPlatformPreview(file: { data: ParsedCsvData; name: string }) {
+    setNinjaTraderFile(undefined);
+    setTradingViewHistory(undefined);
+    showMappedPreview(file.data, file.name, false);
+  }
+
   async function handleFileChange(file: File | null) {
     const request = ++fileRequest.current;
     setReplayFile(undefined);
@@ -548,7 +577,11 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
         setReplayFile({ report: parsed.replay, worksheet: parsed.replayWorksheet, name: file.name });
         return;
       }
-      if (isNinjaTraderTradesFile(parsed.headers)) {
+      // Keep the provider guard when persistence is enabled. For previews, a
+      // chosen preset and ordinary workbooks retain their explicit mapping path.
+      const detectPlatform = brokerFileImportCapability.persistenceEnabled
+        || (selectedPreset === "generic" && parsed.delimiter !== "excel");
+      if (detectPlatform && isNinjaTraderTradesFile(parsed.headers)) {
         if (parsed.delimiter === "excel") {
           setStatusMessage(text(
             "Für die NinjaTrader-Vorschau bitte „Trade Performance → Trades“ als CSV exportieren.",
@@ -559,7 +592,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
         }
         return;
       }
-      if (isTradingViewHistoryFile(parsed.headers)) {
+      if (detectPlatform && isTradingViewHistoryFile(parsed.headers)) {
         if (parsed.delimiter === "excel") {
           setStatusMessage(text(
             "Für die TradingView-Vorschau bitte „Daten exportieren → Historie“ als CSV wählen.",
@@ -570,29 +603,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
         }
         return;
       }
-      setHeaders(parsed.headers);
-      setRawRows(parsed.rows);
-      const detection = detectBrokerImportProfile(parsed.headers, file.name);
-      const nextPreset =
-        selectedPreset === "generic" && detection.confidence === "high"
-          ? detection.presetKey
-          : selectedPreset;
-      setProfileDetection(detection);
-      setStatementUtcOffset(detectUtcOffset(parsed.headers));
-      if (nextPreset !== selectedPreset) {
-        setSelectedPreset(nextPreset);
-        setSelectedImportAccountId("");
-        setImportAccountLabel(getPresetAccountLabel(nextPreset));
-      }
-      setMapping(inferCsvImportMapping(parsed.headers, nextPreset));
-
-      if (!parsed.headers.length || !parsed.rows.length) {
-        setStatusMessage(
-          text("Datei gelesen, aber ohne brauchbare Kopfzeile oder Datenzeilen.", "The file has no usable header or data rows."),
-        );
-      } else if (parsed.notice) {
-        setStatusMessage(parsed.notice);
-      }
+      showMappedPreview(parsed, file.name);
     } catch (error) {
       if (request !== fileRequest.current) return;
       setStatusMessage(
@@ -762,6 +773,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       file={ninjaTraderFile.data}
       name={ninjaTraderFile.name}
       onBack={() => void handleFileChange(null)}
+      onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(ninjaTraderFile)}
     />;
   }
   if (tradingViewHistory) {
@@ -769,6 +781,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       file={tradingViewHistory.data}
       name={tradingViewHistory.name}
       onBack={() => void handleFileChange(null)}
+      onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(tradingViewHistory)}
     />;
   }
 

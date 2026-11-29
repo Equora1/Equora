@@ -83,8 +83,8 @@ describe("TradingView Order History preview", () => {
   });
 
   it.each([
-    ["de", "Order-Historie", "ausgeführte Orders", "Mehrfach vorkommende Order-IDs"],
-    ["en", "Order history", "filled orders", "Repeated order IDs"],
+    ["de", "Order-Historie", "Ausführungszeilen", "Mehrfach vorkommende Order-IDs"],
+    ["en", "Order history", "filled order rows", "Repeated order IDs"],
   ] as const)("renders a read-only %s preview", (locale, title, count, repeats) => {
     getLocale.mockReturnValue(locale);
     const markup = renderToStaticMarkup(<TradingViewHistoryFilePreview file={csv(first, second, cancelled, missingFill)} name="TEST-Order-History.csv" onBack={() => {}} />);

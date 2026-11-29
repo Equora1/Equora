@@ -10,7 +10,12 @@ const pageSize = 20;
 const controlClass = "mt-1.5 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm text-white";
 const buttonClass = "rounded-full border border-white/15 px-4 py-2 text-sm text-white/85 hover:border-orange-300/50 disabled:opacity-40";
 
-export function NinjaTraderFilePreview({ file, name, onBack }: { file: ParsedCsvData; name: string; onBack: () => void }) {
+export function NinjaTraderFilePreview({ file, name, onBack, onMapColumns }: {
+  file: ParsedCsvData;
+  name: string;
+  onBack: () => void;
+  onMapColumns?: () => void;
+}) {
   const locale = useJournalLocale();
   const text = journalText(locale);
   const [format, setFormat] = useState<NinjaTraderFormat>("en-US");
@@ -56,7 +61,12 @@ export function NinjaTraderFilePreview({ file, name, onBack }: { file: ParsedCsv
           </h2>
           <p className="mt-1 break-all text-sm text-white/65">{name}</p>
         </div>
-        <button type="button" onClick={onBack} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
+        <div className="flex flex-wrap gap-2">
+          {onMapColumns ? (
+            <button type="button" onClick={onMapColumns} className={buttonClass}>{text("Spalten selbst zuordnen", "Map columns manually")}</button>
+          ) : null}
+          <button type="button" onClick={onBack} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
+        </div>
       </div>
       <p className="text-sm text-white/70">
         {text("Die Datei wird lokal geprüft. Teilabschlüsse bleiben wie im NinjaTrader-Bericht einzeln sichtbar.", "The file is checked locally. Partial closes stay on separate rows as in NinjaTrader.")}

@@ -36,10 +36,21 @@ describe("MT5 report preview", () => {
   });
 
   it.each([
-    [0, "yesterday"], [1, "external-ticket"], [3, "unknown"], [4, ""],
-    [5, "0.00"], [6, "price unavailable"], [7, ""],
+    [0, "yesterday"], [0, "2026.02.30 12:52:00"], [0, "2026.11.27 25:00:00"],
+    [0, "2026.11.27 10:61:00"], [0, "2026.11.27 10:20:60"], [1, "external-ticket"],
+    [3, "unknown"], [4, ""], [5, "0.00"], [5, "1.2.3"], [6, "price unavailable"],
+    [6, "12 34,56"], [6, "1,234.56"], [7, ""],
   ] as const)("marks an invalid required field at index %i for review", (index, value) => {
     expect(report(fill.with(index, value))).toMatchObject({ ok: true, counts: { review: 1, execution: 0 } });
+  });
+
+  it("accepts an actual leap day and preserves supported locale-formatted numbers", () => {
+    const time = "2028.02.29 16:22";
+    const volume = "0,40";
+    const price = "12\u00a0345,67";
+    expect(report(fill.with(0, time).with(5, volume).with(6, price))).toMatchObject({
+      ok: true, counts: { execution: 1 }, deals: [{ values: { time, volume, price } }],
+    });
   });
 
   it("maps reordered columns and keeps optional costs missing", () => {

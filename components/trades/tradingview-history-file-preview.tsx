@@ -9,7 +9,12 @@ import { buildTradingViewHistoryPreview } from "@/lib/utils/tradingview-history-
 const pageSize = 20;
 const buttonClass = "rounded-full border border-white/15 px-4 py-2 text-sm text-white/85 hover:border-orange-300/50 disabled:opacity-40";
 
-export function TradingViewHistoryFilePreview({ file, name, onBack }: { file: ParsedCsvData; name: string; onBack: () => void }) {
+export function TradingViewHistoryFilePreview({ file, name, onBack, onMapColumns }: {
+  file: ParsedCsvData;
+  name: string;
+  onBack: () => void;
+  onMapColumns?: () => void;
+}) {
   const locale = useJournalLocale();
   const text = journalText(locale);
   const preview = useMemo(() => buildTradingViewHistoryPreview(file), [file]);
@@ -36,7 +41,12 @@ export function TradingViewHistoryFilePreview({ file, name, onBack }: { file: Pa
           </h2>
           <p className="mt-1 break-all text-sm text-white/65">{name}</p>
         </div>
-        <button type="button" onClick={onBack} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
+        <div className="flex flex-wrap gap-2">
+          {onMapColumns ? (
+            <button type="button" onClick={onMapColumns} className={buttonClass}>{text("Spalten selbst zuordnen", "Map columns manually")}</button>
+          ) : null}
+          <button type="button" onClick={onBack} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
+        </div>
       </div>
       <p className="text-sm text-white/70">
         {text("Die Vorschau zeigt die Order-Zeilen aus der Datei. Zeit und Mengen bleiben im Exportformat. Ein- und Ausstiege werden hier nicht zu Trades verbunden.", "This preview shows the order rows in the file. Times and quantities keep the source format. Entries and exits are not matched into trades.")}
@@ -48,7 +58,7 @@ export function TradingViewHistoryFilePreview({ file, name, onBack }: { file: Pa
       ) : (
         <>
           <div className="flex flex-wrap gap-x-6 gap-y-2 border-y border-white/10 py-3 text-sm text-white/85">
-            <span>{preview.counts.filled} {text("ausgeführte Orders", "filled orders")}</span>
+            <span>{preview.counts.filled} {text("Ausführungszeilen", "filled order rows")}</span>
             <span>{preview.counts.review} {text("zu prüfen", "to review")}</span>
             <span>{preview.counts.other} {text("weitere Status", "other statuses")}</span>
           </div>

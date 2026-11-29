@@ -28,10 +28,21 @@ const sectionNames = new Set(["orders", "deals", "positions", "working orders", 
 const accountTypes = new Set(["balance", "credit", "charge", "correction", "bonus", "commission", "daily commission", "monthly commission", "interest", "dividend", "tax"]);
 const directions = new Set(["in", "out", "in/out", "out by"]);
 const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
-const reportedTime = /^\d{4}\.\d{2}\.\d{2}\s\d{2}:\d{2}(?::\d{2})?$/;
+const reportedTime = /^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+function isReportedTime(value: string) {
+  const match = reportedTime.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText = "00"] = match;
+  const [year, month, day, hour, minute, second] = [yearText, monthText, dayText, hourText, minuteText, secondText].map(Number);
+  if (year < 1 || hour > 23 || minute > 59 || second > 59) return false;
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 function isReportedPositiveNumber(value: string) {
-  return /^\d+(?:[.,\u00a0\u202f ]\d+)*$/.test(value) && /[1-9]/.test(value);
+  return /^(?:\d+|\d{1,3}(?:[\u00a0\u202f ]\d{3})+)(?:[.,]\d+)?$/.test(value) && /[1-9]/.test(value);
 }
 
 export function decodeMetaTraderReport(bytes: ArrayBuffer) {
@@ -53,7 +64,7 @@ function reportCurrency(tables: readonly (readonly ReportRow[])[]) {
 
 function dealStatus(values: Deal["values"]): DealStatus {
   const type = normalize(values.type);
-  if (!/^\d+$/.test(values.deal) || !reportedTime.test(values.time)) return "review";
+  if (!/^\d+$/.test(values.deal) || !isReportedTime(values.time)) return "review";
   if (accountTypes.has(type)) return "account";
   return (type === "buy" || type === "sell") && values.symbol
     && isReportedPositiveNumber(values.price) && isReportedPositiveNumber(values.volume)
