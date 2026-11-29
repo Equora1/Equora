@@ -445,10 +445,15 @@ describe('v57.60.1 application safety contracts', () => {
       expect(entryPoint).not.toContain('href="/trades?capture=import')
     }
 
-    expect(panel).toContain('if (!brokerFileImportCapability.persistenceEnabled)')
-    expect(panel).toContain('setStatusMessage(importCopy.reason)')
+    expect(panel).toContain('const savingAllowed = canSaveBrokerFileImportPreset(selectedPreset)')
+    expect(panel).toContain('if (!savingAllowed)')
+    expect(panel).toContain('setStatusMessage(statusText)')
+    expect(panel).toContain('result.code === BROKER_FILE_IMPORT_DATABASE_CLOSED')
+    expect(panel).not.toContain('Produktiver Dateiimport ist freigegeben')
+    expect(action).toContain('if (!canSaveBrokerFileImportPreset(requestedPreset))')
+    expect(action).toContain('importError.message === BROKER_FILE_IMPORT_DATABASE_CLOSED')
     expect(source('lib/i18n/broker-file.ts')).toContain('reason: brokerFileImportCapability.blockedReason')
-    expect(panel).toContain('!brokerFileImportCapability.persistenceEnabled')
+    expect(panel).toContain('!savingAllowed')
     expect(panel).toContain('aria-describedby="file-import-deployment-status"')
     expect(panel).toContain('Vorschau wirkt sauber')
     expect(panel).not.toContain('Import wirkt sauber')

@@ -26,7 +26,13 @@ import {
 } from "@/lib/utils/trade-import";
 import { appendTradeImportMeta } from "@/lib/utils/trade-import-meta";
 import { normalizeTradeCurrency } from "@/lib/utils/currency";
-import { brokerFileImportCapability } from "@/lib/utils/broker-file-import-capability";
+import {
+  BROKER_FILE_IMPORT_DATABASE_CLOSED,
+  brokerFileImportCapability,
+  brokerFileImportDatabaseClosedReason,
+  brokerFileImportPilotPreviewOnlyReason,
+  canSaveBrokerFileImportPreset,
+} from "@/lib/utils/broker-file-import-capability";
 
 export type CsvTradeImportInput = {
   rows: CsvImportDraft[];
@@ -445,6 +451,15 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
     };
   }
 
+  const [requestedPreset] = requestedPresets;
+  if (!canSaveBrokerFileImportPreset(requestedPreset)) {
+    return {
+      success: false,
+      mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
+      message: brokerFileImportPilotPreviewOnlyReason,
+    };
+  }
+
   const requestedAccountLabel =
     input.accountLabel?.trim().replace(/\s+/g, " ") ?? "";
   if (
@@ -749,6 +764,14 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
       },
     );
     if (importError) {
+      if (importError.message === BROKER_FILE_IMPORT_DATABASE_CLOSED) {
+        return {
+          success: false,
+          mode: "supabase" as const,
+          code: BROKER_FILE_IMPORT_DATABASE_CLOSED,
+          message: brokerFileImportDatabaseClosedReason,
+        };
+      }
       return {
         success: false,
         mode: "supabase" as const,

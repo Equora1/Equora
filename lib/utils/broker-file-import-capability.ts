@@ -12,6 +12,14 @@ export type BrokerFileImportCatalogAvailability =
   | "controlled_candidate"
   | "available";
 
+export const BROKER_FILE_IMPORT_DATABASE_CLOSED = "IMPORT_PERSISTENCE_DISABLED" as const;
+
+export const brokerFileImportPilotPreviewOnlyReason =
+  "Für dieses Format gibt es im Speicherpilot nur eine Vorschau.";
+
+export const brokerFileImportDatabaseClosedReason =
+  "Die Datenbankfreigabe für Dateiimporte ist geschlossen. Es wurde kein Trade gespeichert.";
+
 type BrokerFileImportDeploymentPolicy = Readonly<{
   catalogAvailability: BrokerFileImportCatalogAvailability;
   persistenceEnabled: boolean;
@@ -25,7 +33,7 @@ const deploymentPolicies: Readonly<
     persistenceEnabled: false,
   }),
   available: Object.freeze({
-    catalogAvailability: "available",
+    catalogAvailability: "controlled_candidate",
     persistenceEnabled: true,
   }),
 });
@@ -54,11 +62,17 @@ export const brokerFileImportCapability = Object.freeze({
   persistenceActionLabel: "Datei importieren",
   blockedActionLabel: "Übernahme noch nicht verfügbar",
   statusLabel: deploymentPolicy.persistenceEnabled
-    ? "Dateivorschau und Übernahme verfügbar"
+    ? "Speichertest für cTrader und MetaTrader 4 vorbereitet"
     : "Dateivorschau verfügbar · Übernahme noch aus",
-  blockedReason:
-    "Du kannst die Datei prüfen. Das Speichern der Trades aus der Datei ist noch nicht freigeschaltet.",
+  blockedReason: deploymentPolicy.persistenceEnabled
+    ? "Ob du die Datei speichern kannst, hängt vom Format und der Datenbankfreigabe ab."
+    : "Du kannst die Datei prüfen. Das Speichern der Trades aus der Datei ist noch nicht freigeschaltet.",
 });
+
+export function canSaveBrokerFileImportPreset(presetKey: string | null | undefined) {
+  return brokerFileImportCapability.persistenceEnabled &&
+    (presetKey === "ctrader-history" || presetKey === "metatrader4-history");
+}
 
 export function getBrokerFileImportPreviewHref(
   presetKey?: string | null,

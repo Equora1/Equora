@@ -16,7 +16,11 @@ import {
 } from "@/app/actions/trade-import";
 import { getAccountTemplateLabel } from "@/lib/utils/trade-presets";
 import { SUPPORTED_TRADE_CURRENCIES } from "@/lib/utils/currency";
-import { brokerFileImportCapability } from "@/lib/utils/broker-file-import-capability";
+import {
+  BROKER_FILE_IMPORT_DATABASE_CLOSED,
+  brokerFileImportCapability,
+  canSaveBrokerFileImportPreset,
+} from "@/lib/utils/broker-file-import-capability";
 import {
   detectBrokerImportProfile,
   getBrokerImportRuntimeDefaults, isCsvImportPresetKey,
@@ -407,6 +411,9 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     [selectedPreset],
   );
   const presetCopy = importPresetCopy(presetMeta, locale);
+  const savingAllowed = canSaveBrokerFileImportPreset(selectedPreset);
+  const previewStatus = brokerFileImportCapability.persistenceEnabled ? importCopy.previewOnly : importCopy.reason;
+  const statusText = savingAllowed ? importCopy.pilot : previewStatus;
   const displayAccountLabel =
     importAccountLabel.trim() || text("Zielkonto noch nicht benannt", "Destination account unnamed");
   const availableImportAccounts = useMemo(
@@ -662,8 +669,8 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   }
 
   function handleImport() {
-    if (!brokerFileImportCapability.persistenceEnabled) {
-      setStatusMessage(importCopy.reason);
+    if (!savingAllowed) {
+      setStatusMessage(statusText);
       return;
     }
     if (!drafts.length) {
@@ -710,7 +717,11 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
         accountId: selectedImportAccountId || null,
         accountCurrency,
       });
-      setStatusMessage(result.message);
+      setStatusMessage(
+        "code" in result && result.code === BROKER_FILE_IMPORT_DATABASE_CLOSED
+          ? importCopy.databaseClosed
+          : result.message,
+      );
       if (!result.success) {
         setLastImportReport(null);
         return;
@@ -787,8 +798,8 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
 
   return (
     <div lang={locale} className="space-y-5">
-      {!brokerFileImportCapability.persistenceEnabled ? (
-        <p className="rounded-2xl border border-orange-300/20 bg-orange-400/5 px-4 py-3 text-sm text-orange-100">{importCopy.reason}</p>
+      {!savingAllowed ? (
+        <p className="rounded-2xl border border-orange-300/20 bg-orange-400/5 px-4 py-3 text-sm text-orange-100">{statusText}</p>
       ) : null}
       <div className="rounded-[28px] border border-white/10 bg-black/20 p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -839,11 +850,14 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="rounded-full border border-emerald-300/15 bg-emerald-400/[0.07] px-3 py-1 text-emerald-100/80">
-                        {batch.importedCount} Trades
+                        {batch.importedCount} {batch.importedCount === 1 ? "Trade" : "Trades"}
                       </span>
                       {batch.duplicateCount ? (
                         <span className="rounded-full border border-orange-300/15 bg-orange-400/[0.06] px-3 py-1 text-orange-100/80">
-                          {text(`${batch.duplicateCount} Dubletten`, `${batch.duplicateCount} duplicates`)}
+                          {text(
+                            `${batch.duplicateCount} ${batch.duplicateCount === 1 ? "Dublette" : "Dubletten"}`,
+                            `${batch.duplicateCount} ${batch.duplicateCount === 1 ? "duplicate" : "duplicates"}`,
+                          )}
                         </span>
                       ) : null}
                       {batch.skippedCount || batch.invalidCount ? (
@@ -1355,9 +1369,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
                 id="file-import-deployment-status"
                 className="mt-2 max-w-2xl text-xs leading-5 text-white/60"
               >
-                {brokerFileImportCapability.persistenceEnabled
-                  ? text("Produktiver Dateiimport ist freigegeben.", "File import is available.")
-                  : importCopy.reason}
+                {statusText}
               </p>
             </div>
             <button
@@ -1367,21 +1379,24 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
               disabled={
                 isImporting ||
                 !drafts.length ||
-                !brokerFileImportCapability.persistenceEnabled
+                !savingAllowed
               }
               className={`rounded-full px-5 py-3 text-sm font-medium transition ${
                 isImporting ||
                 !drafts.length ||
-                !brokerFileImportCapability.persistenceEnabled
+                !savingAllowed
                   ? "cursor-not-allowed border border-white/10 bg-black/20 text-white/45"
                   : "border border-orange-300/35 bg-orange-400/15 text-white hover:border-orange-300/55 hover:bg-orange-400/20"
               }`}
             >
               {isImporting
                 ? text("Import läuft …", "Importing…")
-                : !brokerFileImportCapability.persistenceEnabled
+                : !savingAllowed
                   ? importCopy.blocked
-                  : text(`${drafts.length} Trades importieren`, `Import ${drafts.length} ${drafts.length === 1 ? 'trade' : 'trades'}`)}
+                  : text(
+                      `${drafts.length} ${drafts.length === 1 ? "Trade" : "Trades"} importieren`,
+                      `Import ${drafts.length} ${drafts.length === 1 ? "trade" : "trades"}`,
+                    )}
             </button>
           </div>
 
@@ -1671,8 +1686,7 @@ function buildImportReadiness(
 
   return {
     title: text("Vorschau wirkt sauber", "Preview looks ready"),
-    description:
-      `${text('Pflichtfelder und Kernwerte sind erkannt.', 'Required fields and key values were found.')} ${getBrokerFileImportCopy(locale).reason}`,
+    description: text("Pflichtfelder und Kernwerte sind erkannt.", "Required fields and key values were found."),
     chips: [...chips, text(`Treffer: ${rowRate}%`, `Ready: ${rowRate}%`)],
     tone: "border-emerald-300/20 bg-emerald-400/[0.06]",
   };
