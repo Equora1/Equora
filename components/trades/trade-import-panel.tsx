@@ -16,11 +16,7 @@ import {
 } from "@/app/actions/trade-import";
 import { getAccountTemplateLabel } from "@/lib/utils/trade-presets";
 import { SUPPORTED_TRADE_CURRENCIES } from "@/lib/utils/currency";
-import {
-  BROKER_FILE_IMPORT_DATABASE_CLOSED,
-  brokerFileImportCapability,
-  canSaveBrokerFileImportPreset,
-} from "@/lib/utils/broker-file-import-capability";
+import { BROKER_FILE_IMPORT_DATABASE_CLOSED, brokerFileImportCapability, canSaveBrokerFileImportPreset } from "@/lib/utils/broker-file-import-capability";
 import {
   detectBrokerImportProfile,
   getBrokerImportRuntimeDefaults, isCsvImportPresetKey,
