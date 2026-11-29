@@ -30,7 +30,13 @@ const deploymentPolicies: Readonly<
   }),
 });
 
-const deploymentState: BrokerFileImportDeploymentState = "migration_pending";
+const defaultDeploymentState: BrokerFileImportDeploymentState = "migration_pending";
+const stagingPilotEnabled =
+  process.env.NEXT_PUBLIC_EQUORA_STAGING_FILE_IMPORT_PILOT === "enabled" &&
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ===
+    "https://pgxypexyaepqlfskkscx.supabase.co";
+const deploymentState: BrokerFileImportDeploymentState =
+  stagingPilotEnabled ? "available" : defaultDeploymentState;
 const deploymentPolicy = deploymentPolicies[deploymentState];
 
 export const brokerFileImportCapability = Object.freeze({
@@ -47,7 +53,9 @@ export const brokerFileImportCapability = Object.freeze({
   previewActionLabel: "Datei prüfen",
   persistenceActionLabel: "Datei importieren",
   blockedActionLabel: "Übernahme noch nicht verfügbar",
-  statusLabel: "Dateivorschau verfügbar · Übernahme noch aus",
+  statusLabel: deploymentPolicy.persistenceEnabled
+    ? "Dateivorschau und Übernahme verfügbar"
+    : "Dateivorschau verfügbar · Übernahme noch aus",
   blockedReason:
     "Du kannst die Datei prüfen. Das Speichern der Trades aus der Datei ist noch nicht freigeschaltet.",
 });

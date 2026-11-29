@@ -412,7 +412,7 @@ describe('v57.60.1 application safety contracts', () => {
     const login = source('app/login/page.tsx')
     const action = source('app/actions/trade-import.ts')
 
-    expect(capability).toContain('const deploymentState: BrokerFileImportDeploymentState = "migration_pending"')
+    expect(capability).toContain('const defaultDeploymentState: BrokerFileImportDeploymentState = "migration_pending"')
     expect(capability).toContain('persistenceEnabled: false')
     expect(capability).toContain('previewEnabled: true')
     expect(capability).toContain('requiredMigration: "v57.62.0"')
