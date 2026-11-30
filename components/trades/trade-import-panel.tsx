@@ -19,12 +19,10 @@ import { SUPPORTED_TRADE_CURRENCIES } from "@/lib/utils/currency";
 import { BROKER_FILE_IMPORT_DATABASE_CLOSED, brokerFileImportCapability, canSaveBrokerFileImportPreset } from "@/lib/utils/broker-file-import-capability";
 import {
   detectBrokerImportProfile,
-  getBrokerImportRuntimeDefaults, isCsvImportPresetKey,
-  type BrokerImportDetection,
+  getBrokerImportRuntimeDefaults, isCsvImportPresetKey, type BrokerImportDetection,
 } from "@/lib/utils/broker-import-kit";
 import {
-  buildCsvImportDrafts,
-  buildCsvImportPreview, isExplicitCsvImportAccountLabel,
+  buildCsvImportDrafts, buildCsvImportPreview, isExplicitCsvImportAccountLabel,
   CSV_IMPORT_LIMITS,
   csvImportFieldDefinitions,
   csvImportPresets,
@@ -46,6 +44,8 @@ import { isNinjaTraderTradesFile } from "@/lib/utils/ninjatrader-trade-preview";
 import { NinjaTraderFilePreview } from "@/components/trades/ninjatrader-file-preview";
 import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-history-file-preview";
 import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
+import { TradovatePerformanceFilePreview } from "@/components/trades/tradovate-performance-file-preview";
+import { isTradovatePerformanceFile } from "@/lib/utils/tradovate-performance-preview";
 import { TradingViewReplayFilePreview } from "@/components/trades/tradingview-replay-file-preview";
 import {
   buildTradingViewReplayPreview,
@@ -367,6 +367,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const [replayFile, setReplayFile] = useState<{ report: ReplayReport; worksheet: ReplayWorksheet; name: string }>();
   const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
   const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
+  const [tradovatePerformance, setTradovatePerformance] = useState<{ data: ParsedCsvData; name: string }>();
   const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
   const [selectedPreset, setSelectedPreset] =
     useState<CsvImportPresetKey>(() =>
@@ -556,6 +557,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     setReplayFile(undefined);
     setNinjaTraderFile(undefined);
     setTradingViewHistory(undefined);
+    setTradovatePerformance(undefined);
     setMetaTrader5File(undefined);
     setStatusMessage("");
     setLastImportReport(null);
@@ -578,6 +580,17 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       }
       if (parsed.replay && parsed.replayWorksheet) {
         setReplayFile({ report: parsed.replay, worksheet: parsed.replayWorksheet, name: file.name });
+        return;
+      }
+      if (isTradovatePerformanceFile(parsed.headers)) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Bitte lade den Tradovate-Performancebericht als CSV herunter.",
+            "Download the Tradovate Performance report as a CSV file.",
+          ));
+        } else {
+          setTradovatePerformance({ data: parsed, name: file.name });
+        }
         return;
       }
       // Keep the provider guard when persistence is enabled. For previews, a
@@ -789,6 +802,13 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       name={tradingViewHistory.name}
       onBack={() => void handleFileChange(null)}
       onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(tradingViewHistory)}
+    />;
+  }
+  if (tradovatePerformance) {
+    return <TradovatePerformanceFilePreview
+      file={tradovatePerformance.data}
+      name={tradovatePerformance.name}
+      onBack={() => void handleFileChange(null)}
     />;
   }
 
