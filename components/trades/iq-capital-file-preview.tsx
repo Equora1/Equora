@@ -1,9 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { TradeImportAccountSummary } from "@/app/actions/trade-import";
+import { IqCapitalFileSave } from "@/components/trades/iq-capital-file-save";
 import { useJournalLocale } from "@/components/layout/journal-locale-provider";
 import { journalNumberLocale, journalText } from "@/lib/i18n/journal";
-import type { ParsedCsvData } from "@/lib/utils/trade-import";
+import { canSaveBrokerFileImportPreset } from "@/lib/utils/broker-file-import-capability";
+import { IQ_CAPITAL_IMPORT_PRESET, type ParsedCsvData } from "@/lib/utils/trade-import";
 import { DEFAULT_TRADE_TIMEZONE } from "@/lib/utils/trade-time";
 import {
   buildIqCapitalTradePreview,
@@ -15,16 +18,20 @@ import {
 const pageSize = 20;
 const buttonClass = "rounded-full border border-white/15 px-4 py-2 text-sm text-white/85 hover:border-orange-300/50 disabled:opacity-40";
 
-export function IqCapitalFilePreview({ file, kind, name, onBack }: {
+export function IqCapitalFilePreview({ file, kind, name, accounts, onBack, onSaved }: {
   file: ParsedCsvData;
   kind: IqCapitalReportKind;
   name: string;
+  accounts: readonly TradeImportAccountSummary[];
   onBack: () => void;
+  onSaved: () => void;
 }) {
   const locale = useJournalLocale();
   const text = journalText(locale);
   const [zone, setZone] = useState<IqCapitalExportTimeZone | "">("");
+  const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(0);
+  const savingAllowed = canSaveBrokerFileImportPreset(IQ_CAPITAL_IMPORT_PRESET);
   const preview = useMemo(() => kind === "trades" ? buildIqCapitalTradePreview(file, zone || undefined) : null, [file, kind, zone]);
   const pages = preview?.ok ? Math.ceil(preview.rows.length / pageSize) : 0;
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(journalNumberLocale[locale], {
@@ -64,7 +71,7 @@ export function IqCapitalFilePreview({ file, kind, name, onBack }: {
           <h2 id="iq-capital-report-heading" className="text-xl font-semibold text-white">{headings[kind]}</h2>
           <p className="mt-1 break-all text-sm text-white/65">{name}</p>
         </div>
-        <button type="button" onClick={onBack} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
+        <button type="button" onClick={onBack} disabled={saving} className={buttonClass}>{text("Andere Datei wählen", "Choose another file")}</button>
       </div>
       {kind === "fills" ? (
         <p className="text-sm text-white/75">
@@ -87,12 +94,13 @@ export function IqCapitalFilePreview({ file, kind, name, onBack }: {
       {preview?.ok && preview.rows.length > 0 ? (
         <>
           <p className="text-sm text-white/75">
-            {text("Nur Vorschau. Netto-P&L und Gebühren stammen aus der Datei. Die Währung ist im Export nicht angegeben.", "Preview only. Net P&L and fees come from the file. The export does not specify a currency.")}
+            {!savingAllowed ? text("Nur Vorschau. ", "Preview only. ") : null}
+            {text("Netto-P&L und Gebühren stammen aus der Datei. Die Währung ist im Export nicht angegeben.", "Net P&L and fees come from the file. The export does not specify a currency.")}
           </p>
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <label className="grid gap-1 text-sm text-white/85">
               {text("Export-Zeitzone", "Export time zone")}
-              <select value={zone} onChange={(event) => setZone(event.target.value as IqCapitalExportTimeZone | "")} className="rounded-xl border border-white/15 bg-[#1b1714] px-3 py-2 text-sm text-white">
+              <select value={zone} disabled={saving} onChange={(event) => setZone(event.target.value as IqCapitalExportTimeZone | "")} className="rounded-xl border border-white/15 bg-[#1b1714] px-3 py-2 text-sm text-white">
                 <option value="">{text("Bitte wählen", "Please choose")}</option>
                 {iqCapitalExportTimeZones.map((item) => <option key={item} value={item}>{zoneLabels[item]}</option>)}
               </select>
@@ -139,6 +147,12 @@ export function IqCapitalFilePreview({ file, kind, name, onBack }: {
               <span aria-live="polite">{page + 1} / {pages}</span>
               <button type="button" className={buttonClass} disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>{text("Weiter", "Next")}</button>
             </div>
+          ) : null}
+          {savingAllowed ? (
+            <IqCapitalFileSave
+              file={file} name={name} zone={zone} accounts={accounts} onPendingChange={setSaving} onSaved={onSaved}
+              validRows={!preview.multipleAccounts && preview.rows.every((row) => !row.issues.length)}
+            />
           ) : null}
         </>
       ) : null}

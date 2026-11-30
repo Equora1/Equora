@@ -23,7 +23,7 @@ import {
 } from "@/lib/utils/broker-import-kit";
 import {
   buildCsvImportDrafts, buildCsvImportPreview, isExplicitCsvImportAccountLabel,
-  CSV_IMPORT_LIMITS,
+  CSV_IMPORT_LIMITS, IQ_CAPITAL_IMPORT_PRESET,
   csvImportFieldDefinitions,
   csvImportPresets,
   getCsvImportPresetMeta,
@@ -372,7 +372,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
   const [selectedPreset, setSelectedPreset] =
     useState<CsvImportPresetKey>(() =>
-      isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic",
+      isCsvImportPresetKey(requestedPreset) && requestedPreset !== IQ_CAPITAL_IMPORT_PRESET ? requestedPreset : "generic",
     );
   const [accountCurrency, setAccountCurrency] = useState("");
   const [importAccountLabel, setImportAccountLabel] = useState(() =>
@@ -830,7 +830,12 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       file={iqCapitalReport.data}
       kind={iqCapitalReport.kind}
       name={iqCapitalReport.name}
+      accounts={importAccounts.filter((account) => account.presetKey === IQ_CAPITAL_IMPORT_PRESET)}
       onBack={() => void handleFileChange(null)}
+      onSaved={() => {
+        loadImportState();
+        router.refresh();
+      }}
     />;
   }
 

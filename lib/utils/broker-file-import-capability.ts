@@ -62,7 +62,7 @@ export const brokerFileImportCapability = Object.freeze({
   persistenceActionLabel: "Datei importieren",
   blockedActionLabel: "Übernahme noch nicht verfügbar",
   statusLabel: deploymentPolicy.persistenceEnabled
-    ? "Speichertest für cTrader und MetaTrader 4 vorbereitet"
+    ? "Speichertest für cTrader, MetaTrader 4 und IQ Capital vorbereitet"
     : "Dateivorschau verfügbar · Übernahme noch aus",
   blockedReason: deploymentPolicy.persistenceEnabled
     ? "Ob du die Datei speichern kannst, hängt vom Format und der Datenbankfreigabe ab."
@@ -70,8 +70,11 @@ export const brokerFileImportCapability = Object.freeze({
 });
 
 export function canSaveBrokerFileImportPreset(presetKey: string | null | undefined) {
-  return brokerFileImportCapability.persistenceEnabled &&
-    (presetKey === "ctrader-history" || presetKey === "metatrader4-history");
+  return brokerFileImportCapability.persistenceEnabled && (
+    presetKey === "ctrader-history" ||
+    presetKey === "metatrader4-history" ||
+    presetKey === "iq-capital-trades"
+  );
 }
 
 export function getBrokerFileImportPreviewHref(

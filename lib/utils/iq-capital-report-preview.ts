@@ -1,4 +1,4 @@
-import type { ParsedCsvData } from "@/lib/utils/trade-import";
+import { IQ_CAPITAL_IMPORT_PRESET, type CsvImportDraft, type CsvImportSourceManifestRow, type ParsedCsvData } from "@/lib/utils/trade-import";
 import { resolveTradeTimeInputToIso } from "@/lib/utils/trade-time";
 
 export const iqCapitalExportTimeZones = ["Europe/Berlin", "Europe/London", "America/Chicago", "America/New_York", "UTC"] as const;
@@ -84,7 +84,7 @@ function resolveInZone(calendarTime: number | null, formatter: Intl.DateTimeForm
   return iso.length === 24 && !iso.startsWith("0000-") ? iso : null;
 }
 
-export function buildIqCapitalTradePreview(file: ParsedCsvData, timeZone?: IqCapitalExportTimeZone) {
+function readIqCapitalTrades(file: ParsedCsvData, timeZone?: IqCapitalExportTimeZone) {
   const mapping = new Map(tradeColumns.map((column) => [column, findColumn(file.headers, column)]));
   const invalid = tradeColumns.filter((column) => !mapping.get(column));
   if (invalid.length) return { ok: false as const, invalid };
@@ -139,9 +139,50 @@ export function buildIqCapitalTradePreview(file: ParsedCsvData, timeZone?: IqCap
     };
   });
 
-  const rows = trades.map(({ identity, issues, ...row }) => ({
+  const rows = trades.map(({ issues, ...row }) => ({
     ...row,
-    issues: identity && (identities.get(identity) ?? 0) > 1 ? [...issues, "duplicate" as const] : issues,
+    issues: row.identity && (identities.get(row.identity) ?? 0) > 1 ? [...issues, "duplicate" as const] : issues,
   }));
   return { ok: true as const, rows, multipleAccounts: accounts.size > 1 };
+}
+
+export function buildIqCapitalTradePreview(file: ParsedCsvData, timeZone?: IqCapitalExportTimeZone) {
+  const parsed = readIqCapitalTrades(file, timeZone);
+  if (!parsed.ok) return parsed;
+  return { ...parsed, rows: parsed.rows.map(({ identity, ...row }) => row) };
+}
+
+export async function buildIqCapitalTradeDrafts(file: ParsedCsvData, timeZone: IqCapitalExportTimeZone) {
+  const parsed = readIqCapitalTrades(file, timeZone);
+  if (!parsed.ok || !parsed.rows.length || parsed.multipleAccounts) return null;
+
+  const rows: CsvImportDraft[] = [];
+  const sourceRows: CsvImportSourceManifestRow[] = [];
+  const encoder = new TextEncoder();
+  for (const trade of parsed.rows) {
+    if (trade.issues.length || !trade.identity || !trade.entryUtc || !trade.exitUtc || !trade.side
+      || trade.quantity === null || trade.netPnl === null || trade.commissions === null) return null;
+    // Persist a source fingerprint without transmitting the provider account or original trade ID.
+    const key = await crypto.subtle.digest("SHA-256", encoder.encode("equora-iq-capital-trade-v1\0" + trade.identity));
+    const identity = Array.from(new Uint8Array(key), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const rowNumber = trade.row + 1;
+    const fees = trade.commissions.startsWith("-") ? trade.commissions.slice(1) : "-" + trade.commissions.replace(/^\+/, "");
+    rows.push({
+      rowNumber,
+      importPreset: IQ_CAPITAL_IMPORT_PRESET,
+      date: trade.entryUtc,
+      closedAt: trade.exitUtc,
+      market: trade.contract,
+      direction: trade.side,
+      positionSize: String(trade.quantity),
+      entry: trade.entryPrice,
+      exit: trade.exitPrice,
+      netPnL: trade.netPnl,
+      fees,
+      instrumentType: "futures",
+      sourceIdentity: { header: "Trade Id", kind: "iq_trade_id", value: identity },
+    });
+    sourceRows.push({ rowNumber, previewStatus: "importable", selected: true });
+  }
+  return { rows, sourceRows };
 }

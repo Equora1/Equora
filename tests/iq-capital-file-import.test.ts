@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { importTradeCsvEntries } from "@/app/actions/trade-import";
+import { buildIqCapitalTradeDrafts } from "@/lib/utils/iq-capital-report-preview";
+import { parseCsvText } from "@/lib/utils/trade-import";
+
+const server = vi.hoisted(() => ({ getUser: vi.fn(), rpc: vi.fn() }));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_EQUORA_STAGING_FILE_IMPORT_PILOT", "enabled");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://pgxypexyaepqlfskkscx.supabase.co");
+});
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/supabase/server-auth", () => ({
+  createSupabaseAuthServerClient: async () => ({ auth: { getUser: server.getUser }, rpc: server.rpc }),
+}));
+vi.mock("@/lib/supabase/config", () => ({ hasSupabaseClientEnv: () => true }));
+vi.mock("@/lib/server/media-cleanup", () => ({ processMediaCleanupForPaths: vi.fn() }));
+
+const headers = "Provider;Provider Account;Trade Id;Contract;Quantity;Entry Order Id;Entry Date/Time;Entry Price;Exit Order Id;Exit Date/Time;Exit Price;Net PnL;Commissions";
+const long = "Tradovate;TEST-PROVIDER;900000000011;MNQZ6;2;900000000021;2026-11-27 08:30:03;20100,25;900000000022;2026-11-27 08:37:12;20109,25;34,40;-1,60";
+const short = "Tradovate;TEST-PROVIDER;900000000012;MGCZ6;-1;900000000023;2026-11-27 09:12:21;3950,3;900000000024;2026-11-27 09:16:06;3951,5;-13,40;+0,125";
+const file = (...rows: string[]) => parseCsvText([headers, ...rows].join("\n"));
+const build = (...rows: string[]) => buildIqCapitalTradeDrafts(file(...rows), "America/Chicago");
+
+describe("IQ Capital file drafts", () => {
+  it("retains both instants, the source net result and the signed cost", async () => {
+    const drafts = await build(long, short);
+    expect(drafts?.rows[0]).toMatchObject({
+      rowNumber: 2, direction: "long", positionSize: "2",
+      date: "2026-11-27T14:30:03.000Z", closedAt: "2026-11-27T14:37:12.000Z",
+      entry: "20100.25", exit: "20109.25", netPnL: "34.40", fees: "1.60",
+    });
+    expect(drafts?.rows[1]).toMatchObject({ direction: "short", positionSize: "1", netPnL: "-13.40", fees: "-0.125" });
+    expect(drafts?.sourceRows).toEqual([
+      { rowNumber: 2, selected: true, previewStatus: "importable" },
+      { rowNumber: 3, selected: true, previewStatus: "importable" },
+    ]);
+    expect(JSON.stringify(drafts)).not.toMatch(/TEST-PROVIDER|900000000011/);
+  });
+
+  it("keeps the fingerprint across file order and time selection and scopes it to the source account", async () => {
+    const initial = (await build(long, short))?.rows[0].sourceIdentity?.value;
+    expect(initial).toMatch(/^[0-9a-f]{64}$/);
+    expect((await build(short, long))?.rows[1].sourceIdentity?.value).toBe(initial);
+    expect((await buildIqCapitalTradeDrafts(file(long), "UTC"))?.rows[0].sourceIdentity?.value).toBe(initial);
+    expect((await build(long.replace("TEST-PROVIDER", "TEST-DIFFERENT")))?.rows[0].sourceIdentity?.value).not.toBe(initial);
+  });
+
+  it.each([
+    ["duplicate account and trade ID", [long, long]],
+    ["mixed source accounts", [long, short.replace("TEST-PROVIDER", "TEST-DIFFERENT")]],
+    ["ambiguous time at the end of daylight saving", [long.replaceAll("2026-11-27 08:", "2026-11-01 01:")]],
+    ["different provider", [long.replace("Tradovate", "OTHER")]],
+    ["invalid price", [long.replace("20100,25", "NaN")]],
+  ])("rejects %s", async (_description, rows) => {
+    expect(await build(...rows)).toBeNull();
+  });
+});
+
+describe("IQ Capital import server action", () => {
+  const batchId = "bcfd068a-4e51-4dfb-841e-93628c195d4d";
+  const tradeId = "9d849a98-1191-4593-874d-b238786cc5db";
+  const makeInput = async () => ({
+    ...(await build(long))!,
+    batchId, accountLabel: "TEST IQ Capital", accountCurrency: "USD", fileName: "TEST.csv",
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.getUser.mockResolvedValue({ data: { user: { id: "test-user" } }, error: null });
+    server.rpc.mockResolvedValue({ data: { sourceRowCount: 1, importedCount: 1, importedIds: [tradeId] }, error: null });
+  });
+
+  it("sends a single atomic request with manual net P&L and explicit currency", async () => {
+    expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: true, importedCount: 1 });
+    expect(server.rpc).toHaveBeenCalledExactlyOnceWith("equora_import_trades_v2", expect.objectContaining({
+      p_batch_id: batchId,
+      p_batch: expect.objectContaining({ preset_key: "iq-capital-trades", account_currency: "USD" }),
+      p_import_account_id: null,
+      p_trades: [expect.objectContaining({
+        trade: expect.objectContaining({
+          pnl_mode: "manual", net_pnl: "34.40", fees: "1.60",
+          created_at: "2026-11-27T14:30:03.000Z", completed_at: "2026-11-27T14:37:12.000Z",
+          account_currency: "USD", stop_loss: null, take_profit: null, r_multiple: null,
+        }),
+        source_keys: [{ kind: "provider_identity_v1", identityKind: "iq_trade_id", identityValue: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+      })],
+    }));
+    expect(JSON.stringify(server.rpc.mock.calls)).not.toMatch(/TEST-PROVIDER|900000000011/);
+  });
+
+  it("rejects an incomplete or tampered IQ draft before contacting the database", async () => {
+    const input = await makeInput();
+    input.rows[0].closedAt = undefined;
+    expect(await importTradeCsvEntries(input)).toMatchObject({ success: false });
+    expect(server.rpc).not.toHaveBeenCalled();
+    expect(server.getUser).not.toHaveBeenCalled();
+  });
+
+  it("reports a closed database switch without claiming a save", async () => {
+    server.rpc.mockResolvedValueOnce({ data: null, error: { message: "IMPORT_PERSISTENCE_DISABLED" } });
+    expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: false, code: "IMPORT_PERSISTENCE_DISABLED" });
+  });
+});

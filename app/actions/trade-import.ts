@@ -17,6 +17,7 @@ import {
 } from "@/lib/utils/broker-import-kit";
 import {
   CSV_IMPORT_LIMITS,
+  IQ_CAPITAL_IMPORT_PRESET,
   getCsvImportPresetMeta,
   isExplicitCsvImportAccountLabel,
   normalizeCsvImportSourceIdentity,
@@ -72,6 +73,27 @@ export type TradeImportBatchSummary = {
 
 function toNumericField(value: string | null | undefined) {
   return value?.trim() ? parseTradingNumber(value) : null;
+}
+
+function isCanonicalImportInstant(value: unknown): value is string {
+  if (typeof value !== "string" || value.length !== 24 || value.startsWith("0000-")) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+function hasValidIqCapitalDraft(row: CsvImportDraft, selectedCurrency: string) {
+  const source = row.sourceIdentity;
+  return source?.kind === "iq_trade_id" && source.header === "Trade Id"
+    && typeof source.value === "string" && /^[a-f0-9]{64}$/.test(source.value)
+    && isCanonicalImportInstant(row.date) && isCanonicalImportInstant(row.closedAt)
+    && Date.parse(row.closedAt) >= Date.parse(row.date)
+    && typeof row.market === "string" && row.market === row.market.trim() && row.market.length > 0 && row.market.length <= 120
+    && (row.direction === "long" || row.direction === "short")
+    && typeof row.positionSize === "string" && /^[1-9]\d*$/.test(row.positionSize) && Number.isSafeInteger(Number(row.positionSize))
+    && [row.entry, row.exit, row.netPnL, row.fees].every((value) => typeof value === "string"
+      && value.length <= 80 && /^[+-]?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)))
+    && row.instrumentType === "futures" && !row.stopLoss && !row.takeProfit
+    && (!row.currency || normalizeTradeCurrency(row.currency) === selectedCurrency);
 }
 
 function revalidateTradeSurfaces() {
@@ -459,6 +481,13 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
       message: brokerFileImportPilotPreviewOnlyReason,
     };
   }
+  if (requestedPreset === IQ_CAPITAL_IMPORT_PRESET && rows.some((row) => !hasValidIqCapitalDraft(row, selectedCurrency))) {
+    return {
+      success: false,
+      mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
+      message: "Der IQ-Capital-Import enthält ungültige Trade-Daten oder keine eindeutige Quell-ID.",
+    };
+  }
 
   const requestedAccountLabel =
     input.accountLabel?.trim().replace(/\s+/g, " ") ?? "";
@@ -570,6 +599,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
       const positionSize = toNumericField(row.positionSize);
       const bias = row.direction?.trim() || null;
       const importMeta = resolveImportMeta(row.importPreset);
+      const fromIqCapital = importMeta.normalized === IQ_CAPITAL_IMPORT_PRESET;
       const rowCurrencyRaw = row.currency?.trim() ?? "";
       const rowCurrency = rowCurrencyRaw
         ? normalizeTradeCurrency(rowCurrencyRaw)
@@ -671,11 +701,11 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
         emotion: null,
         bias,
         rule_check: null,
-        entry,
+        entry: fromIqCapital ? row.entry : entry,
         stop_loss: stopLoss,
         take_profit: takeProfit,
-        exit,
-        net_pnl: netPnL,
+        exit: fromIqCapital ? row.exit : exit,
+        net_pnl: fromIqCapital ? row.netPnL : netPnL,
         risk_percent: null,
         r_multiple: null,
         pnl_mode: resolvedPnLMode,
@@ -687,7 +717,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
         market_template: importMeta.marketTemplate,
         position_size: positionSize,
         point_value: null,
-        fees,
+        fees: fromIqCapital ? row.fees : fees,
         exchange_fees: null,
         funding_fees: null,
         funding_rate_bps: null,
@@ -704,7 +734,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
         capture_status: captureStatus,
         capture_result: captureResult,
         captured_at: tradeOccurredAt,
-        completed_at: captureStatus === "complete" ? tradeOccurredAt : null,
+        completed_at: captureStatus === "complete" ? (fromIqCapital ? row.closedAt : tradeOccurredAt) : null,
         notes: persistedImportNote,
         screenshot_url: null,
         quality: tags.includes("A-Setup")
