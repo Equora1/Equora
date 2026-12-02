@@ -34,6 +34,7 @@ const englishPresets: Record<CsvImportPresetKey, { label?: string; description: 
   'binance-futures': { description: 'For Binance Futures and USD-M exports.' },
   'bybit-futures': { description: 'For Bybit perpetual futures exports.' },
   'okx-futures': { description: 'For OKX Futures and swap exports.' },
+  'iq-capital-trades': { description: 'For closed trades from IQ Capital Futures.' },
   'kraken-spot': { description: 'For Kraken ledger and spot trade exports.' },
 }
 

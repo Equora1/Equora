@@ -29,7 +29,10 @@ export type CsvImportPresetKey =
   | "bybit-futures"
   | "okx-futures"
   | "kraken-spot"
-  | "ctrader-history";
+  | "ctrader-history"
+  | "iq-capital-trades";
+
+export const IQ_CAPITAL_IMPORT_PRESET = "iq-capital-trades" as const;
 
 export type CsvImportMapping = Partial<Record<CsvImportFieldKey, string>>;
 
@@ -128,6 +131,7 @@ export type CsvImportDraft = {
   importTrustScore?: number;
   importTrustLabel?: string;
   date: string;
+  closedAt?: string;
   market: string;
   currency?: string | null;
   netPnL?: string | null;
@@ -603,6 +607,18 @@ export const csvImportPresets: CsvImportPreset[] = [
   },
 ];
 
+// IQ Capital uses the dedicated report parser instead of manual CSV mapping.
+const iqCapitalTradeImportPreset: CsvImportPreset = {
+  key: IQ_CAPITAL_IMPORT_PRESET,
+  label: "IQ Capital Trades",
+  badge: "Futures",
+  description: "Abgeschlossene Futures-Trades aus dem IQ-Capital-Export.",
+  helper: "Öffne die CSV aus dem Export „Trades“. Equora erkennt das Format im Dateidialog.",
+  defaultSetup: "IQ Capital Import",
+  defaultInstrumentType: "futures",
+  sourceIdentity: { kind: "iq_trade_id", aliases: [] },
+};
+
 const presetLookup = new Map(
   csvImportPresets.map((preset) => [preset.key, preset]),
 );
@@ -766,6 +782,7 @@ export function parseCsvText(text: string): ParsedCsvData {
 }
 
 function getPreset(key: CsvImportPresetKey | null | undefined) {
+  if (key === IQ_CAPITAL_IMPORT_PRESET) return iqCapitalTradeImportPreset;
   return presetLookup.get(key ?? "generic") ?? csvImportPresets[0];
 }
 

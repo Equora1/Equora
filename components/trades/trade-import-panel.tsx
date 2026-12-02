@@ -19,13 +19,11 @@ import { SUPPORTED_TRADE_CURRENCIES } from "@/lib/utils/currency";
 import { brokerFileImportCapability } from "@/lib/utils/broker-file-import-capability";
 import {
   detectBrokerImportProfile,
-  getBrokerImportRuntimeDefaults, isCsvImportPresetKey,
-  type BrokerImportDetection,
+  getBrokerImportRuntimeDefaults, isCsvImportPresetKey, type BrokerImportDetection,
 } from "@/lib/utils/broker-import-kit";
 import {
-  buildCsvImportDrafts,
-  buildCsvImportPreview, isExplicitCsvImportAccountLabel,
-  CSV_IMPORT_LIMITS,
+  buildCsvImportDrafts, buildCsvImportPreview, isExplicitCsvImportAccountLabel,
+  CSV_IMPORT_LIMITS, IQ_CAPITAL_IMPORT_PRESET,
   csvImportFieldDefinitions,
   csvImportPresets,
   getCsvImportPresetMeta,
@@ -46,6 +44,8 @@ import { isNinjaTraderTradesFile } from "@/lib/utils/ninjatrader-trade-preview";
 import { NinjaTraderFilePreview } from "@/components/trades/ninjatrader-file-preview";
 import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-history-file-preview";
 import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
+import { IqCapitalFilePreview } from "@/components/trades/iq-capital-file-preview";
+import { detectIqCapitalReport, type IqCapitalReportKind } from "@/lib/utils/iq-capital-report-preview";
 import { TradingViewReplayFilePreview } from "@/components/trades/tradingview-replay-file-preview";
 import {
   buildTradingViewReplayPreview,
@@ -362,22 +362,18 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedPreset = searchParams.get("preset");
+  const requestedProfile = isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic";
+  const initialMappedPreset = requestedProfile === IQ_CAPITAL_IMPORT_PRESET ? "generic" : requestedProfile;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileRequest = useRef(0);
   const [replayFile, setReplayFile] = useState<{ report: ReplayReport; worksheet: ReplayWorksheet; name: string }>();
   const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
   const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
+  const [iqCapitalReport, setIqCapitalReport] = useState<{ data: ParsedCsvData; kind: IqCapitalReportKind; name: string }>();
   const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
-  const [selectedPreset, setSelectedPreset] =
-    useState<CsvImportPresetKey>(() =>
-      isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic",
-    );
+  const [selectedPreset, setSelectedPreset] = useState<CsvImportPresetKey>(initialMappedPreset);
   const [accountCurrency, setAccountCurrency] = useState("");
-  const [importAccountLabel, setImportAccountLabel] = useState(() =>
-    getPresetAccountLabel(
-      isCsvImportPresetKey(requestedPreset) ? requestedPreset : "generic",
-    ),
-  );
+  const [importAccountLabel, setImportAccountLabel] = useState(() => getPresetAccountLabel(initialMappedPreset));
   const [statementUtcOffset, setStatementUtcOffset] = useState("");
   const [selectedImportAccountId, setSelectedImportAccountId] = useState("");
   const [fileName, setFileName] = useState("");
@@ -545,6 +541,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   function showMappedPlatformPreview(file: { data: ParsedCsvData; name: string }) {
     setNinjaTraderFile(undefined);
     setTradingViewHistory(undefined);
+    setIqCapitalReport(undefined);
     showMappedPreview(file.data, file.name, false);
   }
 
@@ -575,6 +572,18 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       }
       if (parsed.replay && parsed.replayWorksheet) {
         setReplayFile({ report: parsed.replay, worksheet: parsed.replayWorksheet, name: file.name });
+        return;
+      }
+      const iqReportKind = detectIqCapitalReport(parsed.headers);
+      if (iqReportKind) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Bitte lade den IQ-Capital-Bericht als CSV herunter.",
+            "Download the IQ Capital report as a CSV file.",
+          ));
+        } else {
+          setIqCapitalReport({ data: parsed, kind: iqReportKind, name: file.name });
+        }
         return;
       }
       // Keep the provider guard when persistence is enabled. For previews, a
@@ -782,6 +791,19 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       name={tradingViewHistory.name}
       onBack={() => void handleFileChange(null)}
       onMapColumns={brokerFileImportCapability.persistenceEnabled ? undefined : () => showMappedPlatformPreview(tradingViewHistory)}
+    />;
+  }
+  if (iqCapitalReport) {
+    return <IqCapitalFilePreview
+      file={iqCapitalReport.data}
+      kind={iqCapitalReport.kind}
+      name={iqCapitalReport.name}
+      accounts={importAccounts.filter((account) => account.presetKey === IQ_CAPITAL_IMPORT_PRESET)}
+      onBack={() => void handleFileChange(null)}
+      onSaved={() => {
+        loadImportState();
+        router.refresh();
+      }}
     />;
   }
 

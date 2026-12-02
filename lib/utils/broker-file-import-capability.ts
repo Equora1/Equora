@@ -4,6 +4,20 @@ export const BROKER_FILE_IMPORT_CAPABILITY_CONTRACT_VERSION =
 export const BROKER_FILE_IMPORT_DATABASE_GATE_KEY =
   "journal_file_import_persistence_v2" as const;
 
+export const BROKER_FILE_IMPORT_DATABASE_CLOSED =
+  "IMPORT_PERSISTENCE_DISABLED" as const;
+
+export const brokerFileImportDatabaseClosedReason =
+  "Die Datenbankfreigabe für Dateiimporte ist geschlossen. Es wurde kein Trade gespeichert.";
+
+export function isIqCapitalFileImportEnabled() {
+  return (
+    process.env.NEXT_PUBLIC_EQUORA_IQ_CAPITAL_FILE_IMPORT === "enabled" &&
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ===
+      "https://rrkfdprhqilvicjbgfcn.supabase.co"
+  );
+}
+
 export type BrokerFileImportDeploymentState =
   | "migration_pending"
   | "available";

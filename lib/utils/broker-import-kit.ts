@@ -1,5 +1,6 @@
 import {
   csvImportPresets,
+  IQ_CAPITAL_IMPORT_PRESET,
   getCsvImportPresetMeta,
   inferCsvImportMapping,
   type CsvImportFieldKey,
@@ -61,9 +62,10 @@ type DetectionProfile = Readonly<{
 }>;
 
 const GENERIC_PRESET_KEY: CsvImportPresetKey = "generic";
+type MappedPresetKey = Exclude<CsvImportPresetKey, "generic" | typeof IQ_CAPITAL_IMPORT_PRESET>;
 
 const detectionProfiles: Readonly<
-  Record<Exclude<CsvImportPresetKey, "generic">, DetectionProfile>
+  Record<MappedPresetKey, DetectionProfile>
 > = Object.freeze({
   "metatrader4-history": Object.freeze({
     fileNameHints: Object.freeze([
@@ -309,21 +311,25 @@ function getRuntimeDefaults(presetKey: CsvImportPresetKey): BrokerImportRuntimeD
   });
 }
 
+function buildBrokerImportProfile(presetKey: CsvImportPresetKey): BrokerImportProfile {
+  const preset = getCsvImportPresetMeta(presetKey);
+  return Object.freeze({
+    profileContractVersion: BROKER_IMPORT_PROFILE_CONTRACT_VERSION,
+    presetKey,
+    label: preset.label,
+    badge: preset.badge,
+    connectorKind: "file_upload",
+    runtimeDefaults: getRuntimeDefaults(presetKey),
+  });
+}
+
 export const brokerImportProfiles: readonly BrokerImportProfile[] = Object.freeze(
-  csvImportPresets.map((preset) =>
-    Object.freeze({
-      profileContractVersion: BROKER_IMPORT_PROFILE_CONTRACT_VERSION,
-      presetKey: preset.key,
-      label: preset.label,
-      badge: preset.badge,
-      connectorKind: "file_upload" as const,
-      runtimeDefaults: getRuntimeDefaults(preset.key),
-    }),
-  ),
+  csvImportPresets.map(({ key }) => buildBrokerImportProfile(key)),
 );
+const iqCapitalImportProfile = buildBrokerImportProfile(IQ_CAPITAL_IMPORT_PRESET);
 
 const presetKeys = new Set<CsvImportPresetKey>(
-  brokerImportProfiles.map((profile) => profile.presetKey),
+  [...brokerImportProfiles.map((profile) => profile.presetKey), IQ_CAPITAL_IMPORT_PRESET],
 );
 
 export function isCsvImportPresetKey(value: unknown): value is CsvImportPresetKey {
@@ -333,6 +339,7 @@ export function isCsvImportPresetKey(value: unknown): value is CsvImportPresetKe
 export function getBrokerImportProfile(
   presetKey: CsvImportPresetKey | string | null | undefined,
 ) {
+  if (presetKey === IQ_CAPITAL_IMPORT_PRESET) return iqCapitalImportProfile;
   const normalized = isCsvImportPresetKey(presetKey)
     ? presetKey
     : GENERIC_PRESET_KEY;
@@ -360,7 +367,7 @@ function containsSignal(values: readonly string[], candidates: readonly string[]
 }
 
 function scoreDetectionProfile(
-  presetKey: Exclude<CsvImportPresetKey, "generic">,
+  presetKey: MappedPresetKey,
   headers: readonly string[],
   fileName: string,
 ) {
@@ -414,11 +421,7 @@ export function detectBrokerImportProfile(
     });
   }
 
-  const scored = (
-    Object.keys(detectionProfiles) as Array<
-      Exclude<CsvImportPresetKey, "generic">
-    >
-  )
+  const scored = (Object.keys(detectionProfiles) as MappedPresetKey[])
     .map((presetKey) => scoreDetectionProfile(presetKey, headers, fileName))
     .sort(
       (left, right) =>
