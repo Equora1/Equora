@@ -46,12 +46,12 @@ import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-h
 import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
 import { IqCapitalFilePreview } from "@/components/trades/iq-capital-file-preview";
 import { detectIqCapitalReport, type IqCapitalReportKind } from "@/lib/utils/iq-capital-report-preview";
+import { TradovatePerformanceFilePreview } from "@/components/trades/tradovate-performance-file-preview";
+import { isTradovatePerformanceFile } from "@/lib/utils/tradovate-performance-preview";
 import { TradingViewReplayFilePreview } from "@/components/trades/tradingview-replay-file-preview";
 import {
-  buildTradingViewReplayPreview,
-  getTradingViewReplayMarket,
-  TRADINGVIEW_REPLAY_TRADE_SHEET,
-  type TradingViewReplayPreview,
+  buildTradingViewReplayPreview, getTradingViewReplayMarket,
+  TRADINGVIEW_REPLAY_TRADE_SHEET, type TradingViewReplayPreview,
 } from "@/lib/utils/tradingview-replay-preview";
 const requiredFieldKeys: CsvImportFieldKey[] = ["date", "market"];
 const visibleOptionalFieldKeys: CsvImportFieldKey[] = [
@@ -370,6 +370,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
   const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
   const [iqCapitalReport, setIqCapitalReport] = useState<{ data: ParsedCsvData; kind: IqCapitalReportKind; name: string }>();
+  const [tradovatePerformance, setTradovatePerformance] = useState<{ data: ParsedCsvData; name: string }>();
   const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
   const [selectedPreset, setSelectedPreset] = useState<CsvImportPresetKey>(initialMappedPreset);
   const [accountCurrency, setAccountCurrency] = useState("");
@@ -541,7 +542,6 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   function showMappedPlatformPreview(file: { data: ParsedCsvData; name: string }) {
     setNinjaTraderFile(undefined);
     setTradingViewHistory(undefined);
-    setIqCapitalReport(undefined);
     showMappedPreview(file.data, file.name, false);
   }
 
@@ -550,6 +550,8 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
     setReplayFile(undefined);
     setNinjaTraderFile(undefined);
     setTradingViewHistory(undefined);
+    setIqCapitalReport(undefined);
+    setTradovatePerformance(undefined);
     setMetaTrader5File(undefined);
     setStatusMessage("");
     setLastImportReport(null);
@@ -583,6 +585,17 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
           ));
         } else {
           setIqCapitalReport({ data: parsed, kind: iqReportKind, name: file.name });
+        }
+        return;
+      }
+      if (isTradovatePerformanceFile(parsed.headers)) {
+        if (parsed.delimiter === "excel") {
+          setStatusMessage(text(
+            "Bitte lade den Tradovate-Performancebericht als CSV herunter.",
+            "Download the Tradovate Performance report as a CSV file.",
+          ));
+        } else {
+          setTradovatePerformance({ data: parsed, name: file.name });
         }
         return;
       }
@@ -804,6 +817,13 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
         loadImportState();
         router.refresh();
       }}
+    />;
+  }
+  if (tradovatePerformance) {
+    return <TradovatePerformanceFilePreview
+      file={tradovatePerformance.data}
+      name={tradovatePerformance.name}
+      onBack={() => void handleFileChange(null)}
     />;
   }
 
