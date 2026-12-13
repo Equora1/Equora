@@ -31,7 +31,6 @@ import {
   BROKER_FILE_IMPORT_DATABASE_CLOSED,
   brokerFileImportCapability,
   brokerFileImportDatabaseClosedReason,
-  isIqCapitalFileImportEnabled,
 } from "@/lib/utils/broker-file-import-capability";
 
 export type CsvTradeImportInput = {
@@ -52,6 +51,8 @@ export type TradeImportAccountSummary = {
   accountCurrency: string;
   updatedAt: string;
 };
+
+export type IqCapitalImportTarget = Pick<TradeImportAccountSummary, "id" | "displayLabel" | "accountCurrency">;
 
 export type TradeImportBatchSummary = {
   id: string;
@@ -114,6 +115,45 @@ function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
     value,
   );
+}
+
+function isIqCapitalFileImportEnabled() {
+  const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  const environment = process.env.VERCEL_ENV;
+  return process.env.EQUORA_IQ_CAPITAL_FILE_IMPORT === "enabled"
+    && hasSupabaseClientEnv()
+    && (
+      (environment === "production" && projectUrl === "https://rrkfdprhqilvicjbgfcn.supabase.co")
+      || (environment === "preview" && projectUrl === "https://pgxypexyaepqlfskkscx.supabase.co")
+    );
+}
+
+async function readIqCapitalImportTarget(
+  supabase: Awaited<ReturnType<typeof createSupabaseAuthServerClient>>,
+): Promise<IqCapitalImportTarget | null> {
+  const { data, error } = await supabase.rpc("equora_get_iq_capital_import_target_v1");
+  if (error || !data || typeof data !== "object") return null;
+
+  const { id, displayLabel, accountCurrency } = data as Partial<IqCapitalImportTarget>;
+  if (
+    typeof id !== "string" || !isUuid(id)
+    || typeof displayLabel !== "string" || !isExplicitCsvImportAccountLabel(displayLabel)
+    || displayLabel.length < 3 || displayLabel.length > 60
+    || displayLabel !== displayLabel.trim().replace(/\s+/g, " ")
+    || typeof accountCurrency !== "string" || normalizeTradeCurrency(accountCurrency) !== accountCurrency
+  ) return null;
+
+  return { id, displayLabel, accountCurrency };
+}
+
+export async function getIqCapitalImportTarget(): Promise<IqCapitalImportTarget | null> {
+  if (!isIqCapitalFileImportEnabled()) return null;
+  try {
+    const supabase = await createSupabaseAuthServerClient();
+    return await readIqCapitalImportTarget(supabase);
+  } catch {
+    return null;
+  }
 }
 
 function getServerImportPlausibilityLabel(score: number) {
@@ -446,7 +486,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
 
   const isIqCapitalBatch = rows.every((row) => row.importPreset === IQ_CAPITAL_IMPORT_PRESET);
   if (isIqCapitalBatch) {
-    if (!isIqCapitalFileImportEnabled() || process.env.VERCEL_ENV !== "production" || !hasSupabaseClientEnv()) {
+    if (!isIqCapitalFileImportEnabled()) {
       return {
         success: false,
         mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
@@ -507,7 +547,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
   }
   const batchAccountLabel = requestedAccountLabel;
   const requestedAccountId = input.accountId?.trim() ?? "";
-  if (requestedAccountId && !isUuid(requestedAccountId)) {
+  if ((isIqCapitalBatch && !requestedAccountId) || (requestedAccountId && !isUuid(requestedAccountId))) {
     return {
       success: false,
       mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
@@ -563,6 +603,19 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
         mode: "supabase" as const,
         message: "Bitte zuerst einloggen.",
       };
+    }
+
+    if (isIqCapitalBatch) {
+      const target = await readIqCapitalImportTarget(supabase);
+      if (!target || requestedAccountId !== target.id || batchAccountLabel !== target.displayLabel
+        || selectedCurrency !== target.accountCurrency) {
+        return {
+          success: false,
+          mode: "supabase" as const,
+          code: BROKER_FILE_IMPORT_DATABASE_CLOSED,
+          message: brokerFileImportDatabaseClosedReason,
+        };
+      }
     }
 
     const batchId = requestedBatchId || crypto.randomUUID();
