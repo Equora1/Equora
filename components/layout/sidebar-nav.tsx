@@ -202,7 +202,7 @@ export function SidebarNav({ locale, replayEnabled, changeLanguageAction }: {
             onClick={(event) => handleNavigation(event, '/dashboard')}
             className="flex min-w-0 items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0a855]/60"
           >
-            <Image src="/equora-logo.svg" alt="" width={28} height={40} unoptimized className="shrink-0" />
+            <span aria-hidden="true" className="eq-brand-mark" />
             <span>
               <span className="block text-[9px] uppercase tracking-[0.3em] text-white/60">Trading Journal</span>
               <span className="eq-display eq-text-gradient mt-1.5 block text-[1.55rem] leading-none">Equora</span>
