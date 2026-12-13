@@ -1,4 +1,3 @@
-import Image from 'next/image'
 import { redirect } from 'next/navigation'
 import { AuthPanel } from '@/components/auth/auth-panel'
 import { getCurrentUser } from '@/lib/server/auth'
@@ -43,8 +42,8 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
         <div className="rounded-[28px] border border-[#221e1a] bg-[#0d0d0d]/95 p-5 shadow-[0_24px_72px_rgba(0,0,0,0.48)] sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Image src="/equora-logo.svg" alt="" width={28} height={40} unoptimized className="shrink-0" />
-              <p className="eq-display text-sm text-[#b09a7a]">Equora</p>
+              <span aria-hidden="true" className="eq-brand-mark" />
+              <p className="eq-display eq-text-gradient text-sm">Equora</p>
             </div>
             <form action={changeLoginLanguage} aria-label={text('Sprache wählen', 'Choose language')} className="flex gap-1">
               {journalLanguages.map(({ code, name }) => (

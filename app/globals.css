@@ -121,6 +121,22 @@ body {
   color: transparent;
 }
 
+.eq-brand-mark {
+  display: block;
+  flex: none;
+  width: 1.75rem;
+  height: 2.5rem;
+  background-image: var(--eq-text-gradient);
+  mask: url("/equora-logo.svg") center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .eq-brand-mark {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
 .eq-gold-glow {
   box-shadow: var(--eq-gold-glow);
 }
