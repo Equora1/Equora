@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importTradeCsvEntries } from "@/app/actions/trade-import";
+import { getIqCapitalImportTarget, importTradeCsvEntries } from "@/app/actions/trade-import";
 import { buildIqCapitalTradeDrafts } from "@/lib/utils/iq-capital-report-preview";
 import { parseCsvText } from "@/lib/utils/trade-import";
 
@@ -55,26 +55,29 @@ describe("IQ Capital file drafts", () => {
 describe("IQ Capital import server action", () => {
   const batchId = "bcfd068a-4e51-4dfb-841e-93628c195d4d";
   const tradeId = "9d849a98-1191-4593-874d-b238786cc5db";
+  const target = { id: "c6882e03-ad09-4a05-81ea-b7713e52694e", displayLabel: "TEST IQ Capital", accountCurrency: "USD" };
+  const importResult = { data: { sourceRowCount: 1, importedCount: 1, importedIds: [tradeId] }, error: null };
   const makeInput = async () => ({
     ...(await build(long))!,
-    batchId, accountLabel: "TEST IQ Capital", accountCurrency: "USD", fileName: "TEST.csv",
+    batchId, accountId: target.id, accountLabel: target.displayLabel, accountCurrency: target.accountCurrency, fileName: "TEST.csv",
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("NEXT_PUBLIC_EQUORA_IQ_CAPITAL_FILE_IMPORT", "enabled");
+    vi.stubEnv("EQUORA_IQ_CAPITAL_FILE_IMPORT", "enabled");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://rrkfdprhqilvicjbgfcn.supabase.co");
     vi.stubEnv("VERCEL_ENV", "production");
     server.hasEnv.mockReturnValue(true);
     server.getUser.mockResolvedValue({ data: { user: { id: "test-user" } }, error: null });
-    server.rpc.mockResolvedValue({ data: { sourceRowCount: 1, importedCount: 1, importedIds: [tradeId] }, error: null });
+    server.rpc.mockImplementation(async (name: string) => name === "equora_get_iq_capital_import_target_v1"
+      ? { data: target, error: null } : importResult);
   });
 
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
-    ["NEXT_PUBLIC_EQUORA_IQ_CAPITAL_FILE_IMPORT", undefined],
-    ["NEXT_PUBLIC_EQUORA_IQ_CAPITAL_FILE_IMPORT", "1"],
+    ["EQUORA_IQ_CAPITAL_FILE_IMPORT", undefined],
+    ["EQUORA_IQ_CAPITAL_FILE_IMPORT", "1"],
     ["NEXT_PUBLIC_SUPABASE_URL", undefined],
     ["NEXT_PUBLIC_SUPABASE_URL", "https://pgxypexyaepqlfskkscx.supabase.co"],
     ["VERCEL_ENV", undefined],
@@ -83,8 +86,16 @@ describe("IQ Capital import server action", () => {
   ] as const)("fails closed with %s=%s", async (name, value) => {
     vi.stubEnv(name, value);
     expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: false });
+    expect(await getIqCapitalImportTarget()).toBeNull();
     expect(server.getUser).not.toHaveBeenCalled();
     expect(server.rpc).not.toHaveBeenCalled();
+  });
+
+  it("allows the stage pilot only with the staging project and preview environment", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://pgxypexyaepqlfskkscx.supabase.co/");
+    expect(await getIqCapitalImportTarget()).toEqual(target);
+    expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: true });
   });
 
   it("fails closed when Supabase auth is not configured", async () => {
@@ -104,10 +115,12 @@ describe("IQ Capital import server action", () => {
 
   it("sends a single atomic request with manual net P&L and explicit currency", async () => {
     expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: true, importedCount: 1 });
-    expect(server.rpc).toHaveBeenCalledExactlyOnceWith("equora_import_trades_v2", expect.objectContaining({
+    expect(server.rpc).toHaveBeenCalledTimes(2);
+    expect(server.rpc).toHaveBeenNthCalledWith(1, "equora_get_iq_capital_import_target_v1");
+    expect(server.rpc).toHaveBeenNthCalledWith(2, "equora_import_trades_v2", expect.objectContaining({
       p_batch_id: batchId,
       p_batch: expect.objectContaining({ preset_key: "iq-capital-trades", account_currency: "USD" }),
-      p_import_account_id: null,
+      p_import_account_id: target.id,
       p_trades: [expect.objectContaining({
         trade: expect.objectContaining({
           pnl_mode: "manual", net_pnl: "34.40", fees: "1.60",
@@ -120,6 +133,29 @@ describe("IQ Capital import server action", () => {
     expect(JSON.stringify(server.rpc.mock.calls)).not.toMatch(/TEST-PROVIDER|900000000011/);
   });
 
+  it.each([
+    { accountId: "4413e23f-2790-4c62-9db6-8c9229a8f411" },
+    { accountLabel: "Another account" },
+    { accountCurrency: "EUR" },
+  ])("rejects a modified target at the server: %o", async (changes) => {
+    expect(await importTradeCsvEntries({ ...await makeInput(), ...changes })).toMatchObject({
+      success: false, code: "IMPORT_PERSISTENCE_DISABLED",
+    });
+    expect(server.rpc).toHaveBeenCalledExactlyOnceWith("equora_get_iq_capital_import_target_v1");
+  });
+
+  it("rejects requests with no existing destination identifier", async () => {
+    expect(await importTradeCsvEntries({ ...await makeInput(), accountId: null })).toMatchObject({ success: false });
+    expect(server.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the database denies the target or the scope migration has not run", async () => {
+    server.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+    expect(await getIqCapitalImportTarget()).toBeNull();
+    expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: false, code: "IMPORT_PERSISTENCE_DISABLED" });
+    expect(server.rpc.mock.calls.every(([name]) => name === "equora_get_iq_capital_import_target_v1")).toBe(true);
+  });
+
   it("rejects an incomplete or tampered IQ draft before contacting the database", async () => {
     const input = await makeInput();
     input.rows[0].closedAt = undefined;
@@ -129,7 +165,9 @@ describe("IQ Capital import server action", () => {
   });
 
   it("reports a closed database switch without claiming a save", async () => {
-    server.rpc.mockResolvedValueOnce({ data: null, error: { message: "IMPORT_PERSISTENCE_DISABLED" } });
+    server.rpc
+      .mockResolvedValueOnce({ data: target, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: "IMPORT_PERSISTENCE_DISABLED" } });
     expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: false, code: "IMPORT_PERSISTENCE_DISABLED" });
   });
 });

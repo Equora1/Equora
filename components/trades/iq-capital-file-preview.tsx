@@ -1,11 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { TradeImportAccountSummary } from "@/app/actions/trade-import";
+import { useEffect, useMemo, useState } from "react";
+import { getIqCapitalImportTarget, type IqCapitalImportTarget } from "@/app/actions/trade-import";
 import { IqCapitalFileSave } from "@/components/trades/iq-capital-file-save";
 import { useJournalLocale } from "@/components/layout/journal-locale-provider";
 import { journalNumberLocale, journalText } from "@/lib/i18n/journal";
-import { isIqCapitalFileImportEnabled } from "@/lib/utils/broker-file-import-capability";
 import type { ParsedCsvData } from "@/lib/utils/trade-import";
 import { DEFAULT_TRADE_TIMEZONE } from "@/lib/utils/trade-time";
 import {
@@ -18,11 +17,10 @@ import {
 const pageSize = 20;
 const buttonClass = "rounded-full border border-white/15 px-4 py-2 text-sm text-white/85 hover:border-orange-300/50 disabled:opacity-40";
 
-export function IqCapitalFilePreview({ file, kind, name, accounts, onBack, onSaved }: {
+export function IqCapitalFilePreview({ file, kind, name, onBack, onSaved }: {
   file: ParsedCsvData;
   kind: IqCapitalReportKind;
   name: string;
-  accounts: readonly TradeImportAccountSummary[];
   onBack: () => void;
   onSaved: () => void;
 }) {
@@ -31,8 +29,18 @@ export function IqCapitalFilePreview({ file, kind, name, accounts, onBack, onSav
   const [zone, setZone] = useState<IqCapitalExportTimeZone | "">("");
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(0);
-  const savingAllowed = isIqCapitalFileImportEnabled();
+  const [target, setTarget] = useState<IqCapitalImportTarget | null>(null);
   const preview = useMemo(() => kind === "trades" ? buildIqCapitalTradePreview(file, zone || undefined) : null, [file, kind, zone]);
+  useEffect(() => {
+    if (kind !== "trades") return;
+    let active = true;
+    void getIqCapitalImportTarget().then((result) => {
+      if (active) setTarget(result);
+    }).catch(() => {
+      if (active) setTarget(null);
+    });
+    return () => { active = false; };
+  }, [kind]);
   const pages = preview?.ok ? Math.ceil(preview.rows.length / pageSize) : 0;
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(journalNumberLocale[locale], {
     timeZone: DEFAULT_TRADE_TIMEZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
@@ -94,7 +102,7 @@ export function IqCapitalFilePreview({ file, kind, name, accounts, onBack, onSav
       {preview?.ok && preview.rows.length > 0 ? (
         <>
           <p className="text-sm text-white/75">
-            {!savingAllowed ? text("Nur Vorschau. ", "Preview only. ") : null}
+            {!target ? text("Nur Vorschau. ", "Preview only. ") : null}
             {text("Netto-P&L und Gebühren stammen aus der Datei. Die Währung ist im Export nicht angegeben.", "Net P&L and fees come from the file. The export does not specify a currency.")}
           </p>
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
@@ -148,9 +156,9 @@ export function IqCapitalFilePreview({ file, kind, name, accounts, onBack, onSav
               <button type="button" className={buttonClass} disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>{text("Weiter", "Next")}</button>
             </div>
           ) : null}
-          {savingAllowed ? (
+          {target ? (
             <IqCapitalFileSave
-              file={file} name={name} zone={zone} accounts={accounts} onPendingChange={setSaving} onSaved={onSaved}
+              file={file} name={name} zone={zone} target={target} onPendingChange={setSaving} onSaved={onSaved}
               validRows={!preview.multipleAccounts && preview.rows.every((row) => !row.issues.length)}
             />
           ) : null}

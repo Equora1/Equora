@@ -811,7 +811,6 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       file={iqCapitalReport.data}
       kind={iqCapitalReport.kind}
       name={iqCapitalReport.name}
-      accounts={importAccounts.filter((account) => account.presetKey === IQ_CAPITAL_IMPORT_PRESET)}
       onBack={() => void handleFileChange(null)}
       onSaved={() => {
         loadImportState();
