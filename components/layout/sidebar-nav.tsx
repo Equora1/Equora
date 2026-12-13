@@ -195,20 +195,23 @@ export function SidebarNav({ locale, replayEnabled, changeLanguageAction }: {
   return (
     <div className="space-y-3">
       <FuturisticCard glow="orange" className="p-4">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center justify-between gap-3">
           <Link
             href="/dashboard"
             aria-label={copy.home}
             onClick={(event) => handleNavigation(event, '/dashboard')}
-            className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0a855]/60"
+            className="flex min-w-0 items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0a855]/60"
           >
-            <p className="text-[9px] uppercase tracking-[0.3em] text-white/60">Trading Journal</p>
-            <span className="eq-display eq-text-gradient mt-2 block text-[1.55rem] leading-none">Equora</span>
+            <Image src="/equora-logo.svg" alt="" width={28} height={40} unoptimized className="shrink-0" />
+            <span>
+              <span className="block text-[9px] uppercase tracking-[0.3em] text-white/60">Trading Journal</span>
+              <span className="eq-display eq-text-gradient mt-1.5 block text-[1.55rem] leading-none">Equora</span>
+            </span>
           </Link>
           <button
             type="button"
             onClick={() => setShowMobileMenu((current) => !current)}
-            className="flex items-center gap-2 rounded-xl border border-[#c8823a]/20 bg-[#c8823a]/10 px-3 py-2 text-sm text-[#f0a855] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0a855]/60 xl:hidden"
+            className="flex shrink-0 items-center gap-2 rounded-xl border border-[#c8823a]/20 bg-[#c8823a]/10 px-3 py-2 text-sm text-[#f0a855] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0a855]/60 xl:hidden"
             aria-expanded={showMobileMenu}
             aria-controls="journal-mobile-menu"
             aria-label={showMobileMenu ? copy.closeNavigation : copy.openNavigation}
@@ -216,9 +219,6 @@ export function SidebarNav({ locale, replayEnabled, changeLanguageAction }: {
             <AppIcon name="spark" className="h-4 w-4" aria-hidden="true" />
             {copy.menu}
           </button>
-          <div className="hidden rounded-xl border border-[#c8823a]/20 bg-[#c8823a]/10 p-2 text-[#f0a855] xl:block">
-            <AppIcon name="spark" className="h-4 w-4" aria-hidden="true" />
-          </div>
         </div>
         <form action={changeLanguageAction} aria-label={copy.language} className="mt-3 flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
           <LanguageButtons locale={locale} />
