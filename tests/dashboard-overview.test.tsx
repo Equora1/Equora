@@ -49,6 +49,20 @@ describe('Dashboard filters and results', () => {
     expect(html.indexOf('P&amp;L over time')).toBeLessThan(html.indexOf('Trading calendar'))
   })
 
+  it.each([
+    { locale: 'de', today: '2026-12-13', month: '2026-12', label: 'Dezember 2026' },
+    { locale: 'en', today: '2027-01-01', month: '2027-01', label: 'January 2027' },
+  ] as const)('opens $label even when the most recent trade is from November', ({ locale, today, month, label }) => {
+    const novemberTrade = trade('NOVEMBER-TRADE', '2026-11-27T14:30:03Z')
+    const html = renderToStaticMarkup(<DashboardOverview trades={[novemberTrade]} dailyNotes={[]} source="supabase"
+      availability="ready" locale={locale} today={today} />)
+
+    expect(html).toContain(label)
+    expect(html).toContain(`/kalender?month=${month}"`)
+    expect(html).not.toContain('/kalender?month=2026-11')
+    expect(html).toContain('tradeId=NOVEMBER-TRADE')
+  })
+
   it.each([null, 'USD'] as const)('keeps the total, curve and drawdown unavailable with currency %s', currency => {
     const second = trade('CURRENCY-CHECK', '2026-04-03T17:00:00Z', { accountCurrency: currency })
     const trades = [first, second]
