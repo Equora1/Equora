@@ -104,7 +104,7 @@ function DashboardCalendar({ trades, trustedTrades, locale, today }: {
   const text = journalText(locale)
   const days = new Map(groupTrades(trades, getCalendarTradeDay))
   const trustedDays = new Map(groupTrades(trustedTrades, getCalendarTradeDay))
-  const month = ([...days.keys()].sort().at(-1) ?? today).slice(0, 7)
+  const month = today.slice(0, 7)
   const [year, monthNumber] = month.split('-').map(Number)
   const first = new Date(`${month}-01T12:00:00Z`)
   const offset = (first.getUTCDay() + 6) % 7
