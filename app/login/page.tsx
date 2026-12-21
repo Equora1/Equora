@@ -2,14 +2,23 @@ import { redirect } from 'next/navigation'
 import { AuthPanel } from '@/components/auth/auth-panel'
 import { getCurrentUser } from '@/lib/server/auth'
 import { getJournalLocale, setJournalLocale } from '@/lib/server/journal-locale'
-import { getAuthErrorText, getAuthSuccessText, getLoginNextPath } from '@/lib/i18n/auth'
+import { getAuthErrorText, getAuthSuccessText, getEmailConfirmationValue, getLoginNextPath } from '@/lib/i18n/auth'
 import { journalLanguages, journalText } from '@/lib/i18n/journal'
 import { hasSupabaseClientEnv } from '@/lib/supabase/config'
 import { brokerFileImportCapability } from '@/lib/utils/broker-file-import-capability'
 
 export const dynamic = 'force-dynamic'
 
-export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ error?: string; success?: string; next?: string; logged_out?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{
+  error?: string
+  error_code?: string
+  success?: string
+  next?: string
+  logged_out?: string
+  resend?: string
+  token_hash?: string
+  code?: string
+}> }) {
   const [query, user, locale] = await Promise.all([searchParams, getCurrentUser(), getJournalLocale()])
   const params = query ?? {}
   const logoutBounce = params.logged_out === '1'
@@ -18,11 +27,20 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
 
   const text = journalText(locale)
   const nextPath = getLoginNextPath(params.next)
+  const tokenHash = getEmailConfirmationValue(params.token_hash)
+  const legacyCode = getEmailConfirmationValue(params.code)
+  const confirmation = tokenHash ? { name: 'token_hash' as const, value: tokenHash }
+    : legacyCode ? { name: 'code' as const, value: legacyCode } : undefined
+  const invalidLink = (!confirmation && (params.token_hash !== undefined || params.code !== undefined))
+    || (typeof params.error_code === 'string' && params.error_code.startsWith('otp_')) || params.error === 'access_denied'
+  const errorCode = invalidLink ? 'confirmation-link-invalid' : params.error
   const loginQuery = new URLSearchParams()
   if (params.next) loginQuery.set('next', nextPath)
   if (logoutBounce) loginQuery.set('logged_out', '1')
-  if (typeof params.error === 'string') loginQuery.set('error', params.error)
+  if (typeof errorCode === 'string') loginQuery.set('error', errorCode)
   if (typeof params.success === 'string') loginQuery.set('success', params.success)
+  if (params.resend === '1') loginQuery.set('resend', '1')
+  if (confirmation) loginQuery.set(confirmation.name, confirmation.value)
   const returnPath = loginQuery.size ? `/login?${loginQuery}` : '/login'
 
   async function changeLoginLanguage(formData: FormData) {
@@ -67,8 +85,12 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
 
         <AuthPanel
           nextPath={nextPath}
-          error={getAuthErrorText(params.error, locale)}
+          error={getAuthErrorText(errorCode, locale)}
           success={getAuthSuccessText(params.success, locale)}
+          confirmation={invalidLink ? undefined : confirmation}
+          showResend={hasSupabaseClientEnv()}
+          openResend={params.resend === '1' || params.success === 'confirm-email'
+            || errorCode === 'email-unconfirmed' || errorCode === 'confirmation-link-invalid'}
           locale={locale}
         />
 

@@ -1,10 +1,13 @@
-import { loginWithPassword, signupWithPassword } from '@/app/actions/auth'
+import { confirmSignupEmail, loginWithPassword, resendSignupConfirmation, signupWithPassword } from '@/app/actions/auth'
 import { journalText, type JournalLocale } from '@/lib/i18n/journal'
 
-export function AuthPanel({ nextPath, error, success, locale }: {
+export function AuthPanel({ nextPath, error, success, confirmation, showResend, openResend, locale }: {
   nextPath: string
   error?: string
   success?: string
+  confirmation?: { name: 'token_hash' | 'code'; value: string }
+  showResend?: boolean
+  openResend?: boolean
   locale: JournalLocale
 }) {
   const text = journalText(locale)
@@ -18,6 +21,15 @@ export function AuthPanel({ nextPath, error, success, locale }: {
     <div className="grid gap-4 md:grid-cols-2 md:gap-6">
       {error ? <div role="alert" className="col-span-full rounded-xl border border-[#e5484d]/25 bg-[#e5484d]/10 px-4 py-3 text-sm text-red-100">{error}</div> : null}
       {success ? <div role="status" className="col-span-full rounded-xl border border-[#c8823a]/25 bg-[#c8823a]/10 px-4 py-3 text-sm text-[#f0a855]">{success}</div> : null}
+      {confirmation ? (
+        <form action={confirmSignupEmail} className={`${formClassName} col-span-full`}>
+          <input type="hidden" name={confirmation.name} value={confirmation.value} />
+          <h2 className={headingClassName}>{text('E-Mail bestätigen', 'Confirm email')}</h2>
+          <button type="submit" className="eq-button-primary mt-4 rounded-xl px-4 py-3 text-sm font-semibold">
+            {text('E-Mail-Adresse bestätigen', 'Confirm email address')}
+          </button>
+        </form>
+      ) : null}
 
       <form action={loginWithPassword} className={formClassName}>
         <input type="hidden" name="next" value={nextPath} />
@@ -39,6 +51,20 @@ export function AuthPanel({ nextPath, error, success, locale }: {
         </div>
         <button type="submit" className="eq-button-secondary mt-6 w-full rounded-xl px-4 py-3 text-sm font-semibold hover:opacity-95">{text('Konto erstellen', 'Create account')}</button>
       </form>
+      {showResend && !confirmation ? (
+        <details open={openResend || undefined} className={`${formClassName} col-span-full`}>
+          <summary className="cursor-pointer text-sm text-[#f0a855]">{text('Bestätigungslink erneut senden', 'Resend confirmation link')}</summary>
+          <form action={resendSignupConfirmation} className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="grid grow gap-2 text-sm text-white/85">
+              {email}
+              <input type="email" name="email" autoComplete="email" maxLength={254} required className={fieldClassName} />
+            </label>
+            <button type="submit" className="eq-button-secondary rounded-xl px-4 py-3 text-sm font-semibold">
+              {text('Neue E-Mail anfordern', 'Request a new email')}
+            </button>
+          </form>
+        </details>
+      ) : null}
     </div>
   )
 }
