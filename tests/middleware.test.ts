@@ -111,3 +111,28 @@ describe('middleware service-authenticated route boundary', () => {
     },
   )
 })
+
+describe('password recovery route', () => {
+  it.each(['GET', 'POST'])('allows %s without a signed-in session', async (method) => {
+    const response = await middleware(request('/reset-password', method))
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('x-middleware-next')).toBe('1')
+  })
+
+  it('lets a signed-in user open a recovery link without changing the existing login redirect', async () => {
+    mocks.updateSupabaseSession.mockResolvedValue({
+      response: NextResponse.next(),
+      user: { id: 'existing-user' },
+    })
+
+    const recovery = await middleware(request('/reset-password?token_hash=fixture'))
+    const login = await middleware(request('/login'))
+    expect(recovery.headers.get('location')).toBeNull()
+    expect(login.headers.get('location')).toBe('https://preview.example.test/dashboard')
+  })
+
+  it('keeps neighbouring paths private', async () => {
+    const response = await middleware(request('/reset-password/other'))
+    expect(response.headers.get('location')).toBe('https://preview.example.test/login?next=%2Freset-password%2Fother')
+  })
+})

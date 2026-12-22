@@ -1,6 +1,7 @@
 import { loginWithPassword, signupWithPassword } from '@/app/actions/auth'
 import { PasswordField } from '@/components/auth/password-field'
 import { journalText, type JournalLocale } from '@/lib/i18n/journal'
+import { hasSupabaseClientEnv } from '@/lib/supabase/config'
 
 export function AuthPanel({ nextPath, error, success, locale }: {
   nextPath: string
@@ -32,6 +33,11 @@ export function AuthPanel({ nextPath, error, success, locale }: {
             hideLabel={hidePassword} className={fieldClassName} />
         </div>
         <button type="submit" className="eq-button-primary mt-6 w-full rounded-xl px-4 py-3 text-sm font-semibold hover:opacity-95">{text('Einloggen', 'Sign in')}</button>
+        {hasSupabaseClientEnv() ? (
+          <a href="/reset-password" className="mt-4 inline-block text-sm text-[#f0a855] underline-offset-4 hover:underline">
+            {text('Passwort vergessen?', 'Forgot your password?')}
+          </a>
+        ) : null}
       </form>
 
       <form action={signupWithPassword} className={formClassName}>

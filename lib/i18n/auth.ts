@@ -8,6 +8,10 @@ export function getLoginNextPath(value: unknown): string {
   return value
 }
 
+export function getPasswordRecoveryToken(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{20,256}$/.test(value) ? value : undefined
+}
+
 export function getAuthErrorText(code: string | undefined, locale: JournalLocale): string | undefined {
   const text = journalText(locale)
   switch (code) {
@@ -28,7 +32,12 @@ export function getAuthErrorText(code: string | undefined, locale: JournalLocale
 }
 
 export function getAuthSuccessText(code: string | undefined, locale: JournalLocale): string | undefined {
-  return code === 'confirm-email'
-    ? journalText(locale)('Dein Konto wurde erstellt. Bestätige jetzt deine E-Mail-Adresse.', 'Your account is ready. Confirm your email address to sign in.')
-    : undefined
+  const text = journalText(locale)
+  if (code === 'confirm-email') {
+    return text('Dein Konto wurde erstellt. Bestätige jetzt deine E-Mail-Adresse.', 'Your account is ready. Confirm your email address to sign in.')
+  }
+  if (code === 'password-reset-complete') {
+    return text('Dein Passwort wurde geändert. Du kannst dich jetzt einloggen.', 'Your password was changed. You can now sign in.')
+  }
+  return undefined
 }

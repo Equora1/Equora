@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { hasSupabaseClientEnv } from '@/lib/supabase/config'
 import { updateSupabaseSession } from '@/lib/supabase/middleware'
 
-const publicPaths = new Set(['/login'])
+const publicPaths = new Set(['/login', '/reset-password'])
 const serviceAuthenticatedMethods = new Map([
   ['/api/internal/broker-capture', 'GET'],
   ['/api/maintenance/media-cleanup', 'POST'],
@@ -46,7 +46,7 @@ export async function middleware(request: NextRequest) {
     return redirectWithCookies(response, url)
   }
 
-  if (user && isPublicPath && !bypassLoginRedirect) {
+  if (user && pathname === '/login' && !bypassLoginRedirect) {
     const url = request.nextUrl.clone()
     url.pathname = '/dashboard'
     url.searchParams.delete('next')
