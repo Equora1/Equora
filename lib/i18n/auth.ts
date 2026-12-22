@@ -45,4 +45,7 @@ export function getAuthSuccessText(code: string | undefined, locale: JournalLoca
   if (code === 'confirmation-requested') {
     return text('Falls deine Adresse noch bestätigt werden muss, erhältst du eine neue E-Mail. Prüfe auch den Spamordner.', 'If your address still needs confirmation, you’ll receive a new email. Check your spam folder too.')
   }
+  if (code === 'password-reset-complete') {
+    return text('Dein Passwort wurde geändert. Du kannst dich jetzt einloggen.', 'Your password was changed. You can now sign in.')
+  }
 }

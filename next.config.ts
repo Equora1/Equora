@@ -5,10 +5,10 @@ const nextConfig: NextConfig = {
     cpus: 1,
   },
   async headers() {
-    return [{
-      source: '/login',
+    return ['/login', '/reset-password'].map((source) => ({
+      source,
       headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
-    }]
+    }))
   },
   images: {
     remotePatterns: [

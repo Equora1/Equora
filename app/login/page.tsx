@@ -88,7 +88,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
           error={getAuthErrorText(errorCode, locale)}
           success={getAuthSuccessText(params.success, locale)}
           confirmation={invalidLink ? undefined : confirmation}
-          showResend={hasSupabaseClientEnv()}
+          authAvailable={hasSupabaseClientEnv()}
           openResend={params.resend === '1' || params.success === 'confirm-email'
             || errorCode === 'email-unconfirmed' || errorCode === 'confirmation-link-invalid'}
           locale={locale}
