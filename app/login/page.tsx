@@ -5,7 +5,6 @@ import { getJournalLocale, setJournalLocale } from '@/lib/server/journal-locale'
 import { getAuthErrorText, getAuthSuccessText, getEmailConfirmationValue, getLoginNextPath } from '@/lib/i18n/auth'
 import { journalLanguages, journalText } from '@/lib/i18n/journal'
 import { hasSupabaseClientEnv } from '@/lib/supabase/config'
-import { brokerFileImportCapability } from '@/lib/utils/broker-file-import-capability'
 
 export const dynamic = 'force-dynamic'
 
@@ -93,22 +92,6 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
             || errorCode === 'email-unconfirmed' || errorCode === 'confirmation-link-invalid'}
           locale={locale}
         />
-
-        <div className="rounded-[28px] border border-[#221e1a] bg-[#0d0d0d]/95 p-5 shadow-[0_20px_60px_rgba(0,0,0,0.42)] sm:p-6">
-          <h2 className="text-2xl font-semibold text-white">{text('Trades im Blick', 'Track your trades')}</h2>
-          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-            {[
-              text(brokerFileImportCapability.previewActionLabel, 'Preview an import file'),
-              text('Review starten', 'Start a review'),
-              'Setups',
-              text('Statistik', 'Statistics'),
-            ].map((item) => (
-              <div key={item} className="rounded-2xl border border-[#221e1a] bg-[#1f1c1a]/45 px-3 py-3.5 sm:px-4">
-                <p className="text-sm text-white/82">{item}</p>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </main>
   )
