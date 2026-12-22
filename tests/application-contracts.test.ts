@@ -429,7 +429,6 @@ describe('v57.60.1 application safety contracts', () => {
       captureDeck,
       dashboardStart,
       reviewEmptyState,
-      login,
       action,
     ]) {
       expect(consumer).toContain('brokerFileImportCapability')
@@ -458,6 +457,7 @@ describe('v57.60.1 application safety contracts', () => {
     expect(captureDeck).toContain("control.key === 'import' && !brokerFileImportCapability.previewEnabled")
     expect(source('lib/i18n/broker-file.ts')).toContain('preview: brokerFileImportCapability.previewActionLabel')
     expect(login).not.toContain('CSV importieren')
+    expect(login).not.toContain('Trades im Blick')
   })
 
   it('keeps detected and manually selected broker import profiles visibly distinct', () => {
