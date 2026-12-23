@@ -114,12 +114,13 @@ describe("IQ Capital import server action", () => {
   });
 
   it("sends a single atomic request with manual net P&L and explicit currency", async () => {
-    expect(await importTradeCsvEntries(await makeInput())).toMatchObject({ success: true, importedCount: 1 });
+    expect(await importTradeCsvEntries({ ...await makeInput(), iqExportTimeZone: "America/Chicago" }))
+      .toMatchObject({ success: true, importedCount: 1 });
     expect(server.rpc).toHaveBeenCalledTimes(2);
     expect(server.rpc).toHaveBeenNthCalledWith(1, "equora_get_iq_capital_import_target_v1");
     expect(server.rpc).toHaveBeenNthCalledWith(2, "equora_import_trades_v2", expect.objectContaining({
       p_batch_id: batchId,
-      p_batch: expect.objectContaining({ preset_key: "iq-capital-trades", account_currency: "USD" }),
+      p_batch: expect.objectContaining({ preset_key: "iq-capital-trades", account_currency: "USD", iq_export_timezone: "America/Chicago" }),
       p_import_account_id: target.id,
       p_trades: [expect.objectContaining({
         trade: expect.objectContaining({
@@ -131,6 +132,27 @@ describe("IQ Capital import server action", () => {
       })],
     }));
     expect(JSON.stringify(server.rpc.mock.calls)).not.toMatch(/TEST-PROVIDER|900000000011/);
+  });
+
+  it("rejects an unsupported export time zone before the database call", async () => {
+    const invalid = "CST" as "America/Chicago";
+    expect(await importTradeCsvEntries({ ...await makeInput(), iqExportTimeZone: invalid })).toMatchObject({ success: false });
+    expect(server.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns only recognized account metadata and omits an invalid legacy period", async () => {
+    const importedAt = "2026-12-01T22:00:00+00:00";
+    const period = { start: "2026-11-27", end: "2026-11-28", timeZone: "America/Chicago" };
+    server.rpc.mockResolvedValueOnce({ data: {
+      ...target, exportTimeZone: "America/Chicago", lastImport: { importedAt, period },
+    } });
+    expect(await getIqCapitalImportTarget()).toEqual({
+      ...target, exportTimeZone: "America/Chicago", lastImport: { importedAt, period },
+    });
+    server.rpc.mockResolvedValueOnce({ data: {
+      ...target, exportTimeZone: "CST", lastImport: { importedAt, period: { ...period, end: "2026-11-31" } },
+    } });
+    expect(await getIqCapitalImportTarget()).toEqual({ ...target, lastImport: { importedAt, period: null } });
   });
 
   it.each([

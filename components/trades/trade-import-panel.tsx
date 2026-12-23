@@ -7,10 +7,12 @@ import { importDiagnostic, importFieldLabel, importPresetCopy } from "@/lib/i18n
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  getIqCapitalImportTarget,
   getTradeImportAccounts,
   getTradeImportBatches,
   importTradeCsvEntries,
   revertTradeImportBatch,
+  type IqCapitalImportTarget,
   type TradeImportAccountSummary,
   type TradeImportBatchSummary,
 } from "@/app/actions/trade-import";
@@ -44,7 +46,7 @@ import { isNinjaTraderTradesFile } from "@/lib/utils/ninjatrader-trade-preview";
 import { NinjaTraderFilePreview } from "@/components/trades/ninjatrader-file-preview";
 import { TradingViewHistoryFilePreview } from "@/components/trades/tradingview-history-file-preview";
 import { isTradingViewHistoryFile } from "@/lib/utils/tradingview-history-preview";
-import { IqCapitalFilePreview } from "@/components/trades/iq-capital-file-preview";
+import { IqCapitalFilePreview, IqCapitalLastImport } from "@/components/trades/iq-capital-file-preview";
 import { detectIqCapitalReport, type IqCapitalReportKind } from "@/lib/utils/iq-capital-report-preview";
 import { TradovatePerformanceFilePreview } from "@/components/trades/tradovate-performance-file-preview";
 import { isTradovatePerformanceFile } from "@/lib/utils/tradovate-performance-preview";
@@ -366,10 +368,12 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   const initialMappedPreset = requestedProfile === IQ_CAPITAL_IMPORT_PRESET ? "generic" : requestedProfile;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileRequest = useRef(0);
+  const iqTargetRequest = useRef(0);
   const [replayFile, setReplayFile] = useState<{ report: ReplayReport; worksheet: ReplayWorksheet; name: string }>();
   const [ninjaTraderFile, setNinjaTraderFile] = useState<{ data: ParsedCsvData; name: string }>();
   const [tradingViewHistory, setTradingViewHistory] = useState<{ data: ParsedCsvData; name: string }>();
   const [iqCapitalReport, setIqCapitalReport] = useState<{ data: ParsedCsvData; kind: IqCapitalReportKind; name: string }>();
+  const [iqImportTarget, setIqImportTarget] = useState<IqCapitalImportTarget | null>(null);
   const [tradovatePerformance, setTradovatePerformance] = useState<{ data: ParsedCsvData; name: string }>();
   const [metaTrader5File, setMetaTrader5File] = useState<{ report: MetaTrader5ReportPreview; name: string }>();
   const [selectedPreset, setSelectedPreset] = useState<CsvImportPresetKey>(initialMappedPreset);
@@ -484,6 +488,12 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
 
 
   function loadImportState() {
+    const request = ++iqTargetRequest.current;
+    void getIqCapitalImportTarget().then((target) => {
+      if (request === iqTargetRequest.current) setIqImportTarget(target);
+    }).catch(() => {
+      if (request === iqTargetRequest.current) setIqImportTarget(null);
+    });
     startHistoryTransition(async () => {
       const [batchResult, accountResult] = await Promise.all([
         getTradeImportBatches(),
@@ -498,6 +508,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
 
   useEffect(() => {
     loadImportState();
+    return () => { ++iqTargetRequest.current; };
   }, []);
 
   function handleRevertImport(batch: TradeImportBatchSummary) {
@@ -811,6 +822,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
       file={iqCapitalReport.data}
       kind={iqCapitalReport.kind}
       name={iqCapitalReport.name}
+      target={iqImportTarget}
       onBack={() => void handleFileChange(null)}
       onSaved={() => {
         loadImportState();
@@ -829,7 +841,12 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
   return (
     <div lang={locale} className="space-y-5">
       {!brokerFileImportCapability.persistenceEnabled ? (
-        <p className="rounded-2xl border border-orange-300/20 bg-orange-400/5 px-4 py-3 text-sm text-orange-100">{importCopy.reason}</p>
+        <p className="rounded-2xl border border-orange-300/20 bg-orange-400/5 px-4 py-3 text-sm text-orange-100">
+          {iqImportTarget ? text(
+            "IQ Capital ist für dein Konto freigeschaltet. Für die übrigen Brokerprofile ist hier die Vorschau verfügbar.",
+            "IQ Capital import is enabled for your account. Other broker profiles support preview here.",
+          ) : importCopy.reason}
+        </p>
       ) : null}
       <div className="rounded-[28px] border border-white/10 bg-black/20 p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -1058,6 +1075,7 @@ export function TradeImportPanel({ replayStorageEnabled = false }: { replayStora
           </label>
       </div>
 
+      {iqImportTarget ? <IqCapitalLastImport target={iqImportTarget} /> : null}
       <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
         <label className="flex min-h-[190px] cursor-pointer flex-col justify-between rounded-[28px] border border-dashed border-orange-300/25 bg-black/25 p-5 transition hover:border-orange-300/45 hover:bg-orange-400/[0.05]">
           <div>

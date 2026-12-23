@@ -6,6 +6,7 @@ import { processMediaCleanupForPaths } from "@/lib/server/media-cleanup";
 import { hasSupabaseClientEnv } from "@/lib/supabase/config";
 import { inferTradeCaptureResultFromPnL } from "@/lib/utils/trade-capture";
 import { deriveTradeSessionLabel } from "@/lib/utils/trade-time";
+import { iqCapitalExportTimeZones, type IqCapitalExportTimeZone } from "@/lib/utils/iq-capital-report-preview";
 import {
   normalizeInstrumentType,
   normalizeTradePnLMode,
@@ -42,6 +43,7 @@ export type CsvTradeImportInput = {
   accountLabel?: string | null;
   accountId?: string | null;
   accountCurrency?: string | null;
+  iqExportTimeZone?: IqCapitalExportTimeZone;
 };
 
 export type TradeImportAccountSummary = {
@@ -52,7 +54,13 @@ export type TradeImportAccountSummary = {
   updatedAt: string;
 };
 
-export type IqCapitalImportTarget = Pick<TradeImportAccountSummary, "id" | "displayLabel" | "accountCurrency">;
+export type IqCapitalImportTarget = Pick<TradeImportAccountSummary, "id" | "displayLabel" | "accountCurrency"> & {
+  exportTimeZone?: IqCapitalExportTimeZone;
+  lastImport?: {
+    importedAt: string;
+    period: { start: string; end: string; timeZone: IqCapitalExportTimeZone } | null;
+  };
+};
 
 export type TradeImportBatchSummary = {
   id: string;
@@ -79,6 +87,15 @@ function isCanonicalImportInstant(value: unknown): value is string {
   if (typeof value !== "string" || value.length !== 24 || value.startsWith("0000-")) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+function isIqExportTimeZone(value: unknown): value is IqCapitalExportTimeZone {
+  return iqCapitalExportTimeZones.some((zone) => zone === value);
+}
+
+function isCalendarDate(value: unknown): value is string {
+  return typeof value === "string" && value.length === 10
+    && isCanonicalImportInstant(value + "T00:00:00.000Z");
 }
 
 function hasValidIqCapitalDraft(row: CsvImportDraft, selectedCurrency: string) {
@@ -134,7 +151,7 @@ async function readIqCapitalImportTarget(
   const { data, error } = await supabase.rpc("equora_get_iq_capital_import_target_v1");
   if (error || !data || typeof data !== "object") return null;
 
-  const { id, displayLabel, accountCurrency } = data as Partial<IqCapitalImportTarget>;
+  const { id, displayLabel, accountCurrency, exportTimeZone, lastImport } = data as Partial<IqCapitalImportTarget>;
   if (
     typeof id !== "string" || !isUuid(id)
     || typeof displayLabel !== "string" || !isExplicitCsvImportAccountLabel(displayLabel)
@@ -143,7 +160,17 @@ async function readIqCapitalImportTarget(
     || typeof accountCurrency !== "string" || normalizeTradeCurrency(accountCurrency) !== accountCurrency
   ) return null;
 
-  return { id, displayLabel, accountCurrency };
+  const target: IqCapitalImportTarget = { id, displayLabel, accountCurrency };
+  if (isIqExportTimeZone(exportTimeZone)) target.exportTimeZone = exportTimeZone;
+  if (typeof lastImport?.importedAt === "string" && Number.isFinite(Date.parse(lastImport.importedAt))) {
+    const period = lastImport.period;
+    target.lastImport = {
+      importedAt: lastImport.importedAt,
+      period: isCalendarDate(period?.start) && isCalendarDate(period?.end)
+        && period.start <= period.end && isIqExportTimeZone(period.timeZone) ? period : null,
+    };
+  }
+  return target;
 }
 
 export async function getIqCapitalImportTarget(): Promise<IqCapitalImportTarget | null> {
@@ -485,12 +512,20 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
   }
 
   const isIqCapitalBatch = rows.every((row) => row.importPreset === IQ_CAPITAL_IMPORT_PRESET);
+  const iqExportTimeZone = input.iqExportTimeZone;
   if (isIqCapitalBatch) {
     if (!isIqCapitalFileImportEnabled()) {
       return {
         success: false,
         mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
         message: brokerFileImportCapability.blockedReason,
+      };
+    }
+    if (iqExportTimeZone !== undefined && !isIqExportTimeZone(iqExportTimeZone)) {
+      return {
+        success: false,
+        mode: hasSupabaseClientEnv() ? ("supabase" as const) : ("demo" as const),
+        message: "Die Export-Zeitzone wird nicht unterstützt.",
       };
     }
   } else if (!brokerFileImportCapability.persistenceEnabled) {
@@ -830,6 +865,7 @@ export async function importTradeCsvEntries(input: CsvTradeImportInput) {
         preset_label: batchPresetLabel,
         account_label: batchAccountLabel,
         account_currency: selectedCurrency,
+        ...(isIqCapitalBatch && iqExportTimeZone ? { iq_export_timezone: iqExportTimeZone } : {}),
       },
       p_source_rows: sourceRows.map((sourceRow) => ({
         row_number: sourceRow.rowNumber,

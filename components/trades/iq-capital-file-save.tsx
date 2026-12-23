@@ -45,6 +45,7 @@ export function IqCapitalFileSave({ file, name, zone, validRows, target, onPendi
         accountId: target.id,
         accountLabel: target.displayLabel,
         accountCurrency: target.accountCurrency,
+        iqExportTimeZone: zone,
       });
       if (result.success) {
         const count = result.importedCount ?? 0;

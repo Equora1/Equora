@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { getIqCapitalImportTarget, type IqCapitalImportTarget } from "@/app/actions/trade-import";
+import { useMemo, useState } from "react";
+import type { IqCapitalImportTarget } from "@/app/actions/trade-import";
 import { IqCapitalFileSave } from "@/components/trades/iq-capital-file-save";
 import { useJournalLocale } from "@/components/layout/journal-locale-provider";
 import { journalNumberLocale, journalText } from "@/lib/i18n/journal";
@@ -17,30 +17,58 @@ import {
 const pageSize = 20;
 const buttonClass = "rounded-full border border-white/15 px-4 py-2 text-sm text-white/85 hover:border-orange-300/50 disabled:opacity-40";
 
-export function IqCapitalFilePreview({ file, kind, name, onBack, onSaved }: {
+const zoneLabels: Record<IqCapitalExportTimeZone, string> = {
+  "Europe/Berlin": "Berlin",
+  "Europe/London": "London",
+  "America/Chicago": "Chicago",
+  "America/New_York": "New York",
+  UTC: "UTC",
+};
+
+export function IqCapitalLastImport({ target }: { target: IqCapitalImportTarget }) {
+  const locale = useJournalLocale();
+  const text = journalText(locale);
+  const lastImport = target.lastImport;
+  const dateLocale = journalNumberLocale[locale];
+  const importedAt = lastImport && new Intl.DateTimeFormat(dateLocale, {
+    timeZone: DEFAULT_TRADE_TIMEZONE, dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(lastImport.importedAt));
+  const period = lastImport?.period;
+  const dates = period && new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", dateStyle: "medium" });
+  const start = dates && dates.format(new Date(period.start + "T00:00:00Z"));
+  const end = dates && dates.format(new Date(period.end + "T00:00:00Z"));
+
+  return (
+    <div className="rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white/75">
+      <p className="font-medium text-white">{text("Letzter IQ-Capital-Import", "Last IQ Capital import")}</p>
+      <p className="mt-1 break-words">{target.displayLabel} · {target.accountCurrency}</p>
+      {lastImport ? (
+        <p className="mt-1">
+          {period ? (
+            <>{text("Trade-Zeitraum", "Trade period")}: {start}{start !== end ? " – " + end : ""} ({zoneLabels[period.timeZone]})</>
+          ) : text("Trade-Zeitraum nicht verfügbar", "Trade period unavailable")}
+          <span className="block text-white/60">{text("Importiert", "Imported")}: {importedAt} ({zoneLabels[DEFAULT_TRADE_TIMEZONE]})</span>
+        </p>
+      ) : <p className="mt-1">{text("Noch kein Import", "No imports yet")}</p>}
+    </div>
+  );
+}
+
+export function IqCapitalFilePreview({ file, kind, name, target, onBack, onSaved }: {
   file: ParsedCsvData;
   kind: IqCapitalReportKind;
   name: string;
+  target: IqCapitalImportTarget | null;
   onBack: () => void;
   onSaved: () => void;
 }) {
   const locale = useJournalLocale();
   const text = journalText(locale);
-  const [zone, setZone] = useState<IqCapitalExportTimeZone | "">("");
+  const [selectedZone, setSelectedZone] = useState<IqCapitalExportTimeZone | "" | null>(null);
+  const zone = selectedZone ?? target?.exportTimeZone ?? "";
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(0);
-  const [target, setTarget] = useState<IqCapitalImportTarget | null>(null);
   const preview = useMemo(() => kind === "trades" ? buildIqCapitalTradePreview(file, zone || undefined) : null, [file, kind, zone]);
-  useEffect(() => {
-    if (kind !== "trades") return;
-    let active = true;
-    void getIqCapitalImportTarget().then((result) => {
-      if (active) setTarget(result);
-    }).catch(() => {
-      if (active) setTarget(null);
-    });
-    return () => { active = false; };
-  }, [kind]);
   const pages = preview?.ok ? Math.ceil(preview.rows.length / pageSize) : 0;
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(journalNumberLocale[locale], {
     timeZone: DEFAULT_TRADE_TIMEZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
@@ -50,13 +78,6 @@ export function IqCapitalFilePreview({ file, kind, name, onBack, onSaved }: {
     trades: text("IQ Capital · Tradebericht", "IQ Capital · Trades report"),
     fills: text("IQ Capital · Ausführungsbericht", "IQ Capital · Fills report"),
     mixed: text("IQ Capital · Dateiformat prüfen", "IQ Capital · Check file format"),
-  };
-  const zoneLabels = {
-    "Europe/Berlin": text("Berlin", "Berlin"),
-    "Europe/London": text("London", "London"),
-    "America/Chicago": text("Chicago", "Chicago"),
-    "America/New_York": text("New York", "New York"),
-    UTC: "UTC",
   };
   const headers = [
     text("Kontrakt", "Contract"), text("Richtung", "Side"), text("Menge", "Quantity"),
@@ -101,6 +122,7 @@ export function IqCapitalFilePreview({ file, kind, name, onBack, onSaved }: {
       ) : null}
       {preview?.ok && preview.rows.length > 0 ? (
         <>
+          {target ? <IqCapitalLastImport target={target} /> : null}
           <p className="text-sm text-white/75">
             {!target ? text("Nur Vorschau. ", "Preview only. ") : null}
             {text("Netto-P&L und Gebühren stammen aus der Datei. Die Währung ist im Export nicht angegeben.", "Net P&L and fees come from the file. The export does not specify a currency.")}
@@ -108,7 +130,7 @@ export function IqCapitalFilePreview({ file, kind, name, onBack, onSaved }: {
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <label className="grid gap-1 text-sm text-white/85">
               {text("Export-Zeitzone", "Export time zone")}
-              <select value={zone} disabled={saving} onChange={(event) => setZone(event.target.value as IqCapitalExportTimeZone | "")} className="rounded-xl border border-white/15 bg-[#1b1714] px-3 py-2 text-sm text-white">
+              <select value={zone} disabled={saving} onChange={(event) => setSelectedZone(event.target.value as IqCapitalExportTimeZone | "")} className="rounded-xl border border-white/15 bg-[#1b1714] px-3 py-2 text-sm text-white">
                 <option value="">{text("Bitte wählen", "Please choose")}</option>
                 {iqCapitalExportTimeZones.map((item) => <option key={item} value={item}>{zoneLabels[item]}</option>)}
               </select>
